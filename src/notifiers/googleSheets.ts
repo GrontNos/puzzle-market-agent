@@ -2,11 +2,54 @@ import 'dotenv/config';
 import { isConfiguredSecret } from '../config.js';
 import type { AiInsightRecord, AnalyzedAppMetric, ReportSummary } from '../types.js';
 
+export interface TopNewSheetRow {
+  Date: string;
+  Store: string;
+  Country: string;
+  Title: string;
+  Developer: string;
+  'Sub-Genre': string;
+  'Release Date': string;
+  'Days Old': number | string;
+  'Daily Downloads': number | string;
+  Rank: number | string;
+  'Rank Change': number | string;
+  URL: string;
+}
+
+export interface TrendingSheetRow {
+  Date: string;
+  Store: string;
+  Country: string;
+  Title: string;
+  'Sub-Genre': string;
+  'Rising Score': number;
+  'Daily Downloads': number | string;
+  'Ratings Delta': number;
+  Rank: number | string;
+  'Rank Change': number | string;
+  URL: string;
+}
+
+export interface AiInsightSheetRow {
+  Date: string;
+  Store: string;
+  Title: string;
+  'Sub-Genre': string;
+  'Core Mechanic': string;
+  'Top Praise': string;
+  'Ads Pain': string;
+  'Difficulty Pain': string;
+  'Bugs Pain': string;
+  'UX Pain': string;
+  Opportunity: string;
+}
+
 export interface GoogleSheetsPayload {
   snapshot_date: string;
-  top_new: Array<Record<string, string | number | boolean | null>>;
-  trending: Array<Record<string, string | number | boolean | null>>;
-  ai_insights: Array<Record<string, string | number | null>>;
+  top_new: TopNewSheetRow[];
+  trending: TrendingSheetRow[];
+  ai_insights: AiInsightSheetRow[];
 }
 
 export interface GoogleSheetsNotifyResult {
@@ -19,33 +62,48 @@ export interface GoogleSheetsNotifyResult {
   };
 }
 
-function serializeMetricRow(
+function formatStoreName(store: AnalyzedAppMetric['store']): string {
+  return store === 'google_play' ? 'Google Play' : 'App Store';
+}
+
+function serializeTopNewRow(
   m: AnalyzedAppMetric,
   insightsMap: Map<string, AiInsightRecord>,
-): Record<string, string | number | boolean | null> {
+): TopNewSheetRow {
   const insight = insightsMap.get(`${m.store}::${m.app_id}`);
   return {
-    snapshot_date: m.snapshot_date,
-    store: m.store,
-    country: m.country,
-    app_id: m.app_id,
-    title: m.title,
-    developer: m.developer,
-    sub_genre: insight?.sub_genre ?? '',
-    release_date: m.release_date,
-    days_since_release: m.days_since_release,
-    top_free_rank: m.top_free_rank,
-    top_grossing_rank: m.top_grossing_rank,
-    best_rank: m.best_rank,
-    rank_change: m.rank_change,
-    real_installs: m.real_installs,
-    daily_downloads: m.daily_downloads,
-    ratings_count: m.ratings_count,
-    daily_ratings_delta: m.daily_ratings_delta,
-    score: m.score,
-    rising_score: m.rising_score,
-    is_estimated_baseline: m.is_estimated_baseline,
-    url: m.url,
+    Date: m.snapshot_date,
+    Store: formatStoreName(m.store),
+    Country: m.country.toUpperCase(),
+    Title: m.title,
+    Developer: m.developer,
+    'Sub-Genre': insight?.sub_genre ?? '',
+    'Release Date': m.release_date ?? '',
+    'Days Old': m.days_since_release ?? '',
+    'Daily Downloads': m.daily_downloads ?? '',
+    Rank: m.best_rank ?? '',
+    'Rank Change': m.is_estimated_baseline ? 0 : m.rank_change,
+    URL: m.url,
+  };
+}
+
+function serializeTrendingRow(
+  m: AnalyzedAppMetric,
+  insightsMap: Map<string, AiInsightRecord>,
+): TrendingSheetRow {
+  const insight = insightsMap.get(`${m.store}::${m.app_id}`);
+  return {
+    Date: m.snapshot_date,
+    Store: formatStoreName(m.store),
+    Country: m.country.toUpperCase(),
+    Title: m.title,
+    'Sub-Genre': insight?.sub_genre ?? '',
+    'Rising Score': m.rising_score,
+    'Daily Downloads': m.daily_downloads ?? '',
+    'Ratings Delta': m.daily_ratings_delta,
+    Rank: m.best_rank ?? '',
+    'Rank Change': m.is_estimated_baseline ? 0 : m.rank_change,
+    URL: m.url,
   };
 }
 
@@ -57,11 +115,11 @@ export function buildGoogleSheetsPayload(
   const topNew = [...summary.top_new_30d_gp, ...summary.top_new_30d_ios]
     .sort((a, b) => b.rising_score - a.rising_score)
     .slice(0, 40)
-    .map((m) => serializeMetricRow(m, insightsMap));
+    .map((m) => serializeTopNewRow(m, insightsMap));
 
   const trending = summary.top_breakout
     .slice(0, 30)
-    .map((m) => serializeMetricRow(m, insightsMap));
+    .map((m) => serializeTrendingRow(m, insightsMap));
 
   const metricLookup = new Map<string, AnalyzedAppMetric>();
   for (const m of metrics) {
@@ -71,33 +129,29 @@ export function buildGoogleSheetsPayload(
     }
   }
 
-  const aiInsightsRows: Array<Record<string, string | number | null>> = [];
+  const aiInsightsRows: AiInsightSheetRow[] = [];
   for (const ins of insightsMap.values()) {
     const m = metricLookup.get(`${ins.store}::${ins.app_id}`);
     if (!m) continue;
     aiInsightsRows.push({
-      analyzed_date: ins.analyzed_date,
-      store: ins.store,
-      app_id: ins.app_id,
-      title: m.title,
-      developer: m.developer,
-      sub_genre: ins.sub_genre,
-      core_mechanic: ins.core_mechanic,
-      top_praise: ins.top_praise.join(' | '),
-      ads_monetization: ins.pain_points.ads_monetization,
-      difficulty_paywall: ins.pain_points.difficulty_paywall,
-      bugs_performance: ins.pain_points.bugs_performance,
-      gameplay_ux: ins.pain_points.gameplay_ux,
-      opportunity: ins.opportunity,
-      reviews_sampled: ins.reviews_sampled,
-      url: m.url,
+      Date: ins.analyzed_date,
+      Store: formatStoreName(ins.store),
+      Title: m.title,
+      'Sub-Genre': ins.sub_genre,
+      'Core Mechanic': ins.core_mechanic,
+      'Top Praise': ins.top_praise.join(' | '),
+      'Ads Pain': ins.pain_points.ads_monetization,
+      'Difficulty Pain': ins.pain_points.difficulty_paywall,
+      'Bugs Pain': ins.pain_points.bugs_performance,
+      'UX Pain': ins.pain_points.gameplay_ux,
+      Opportunity: ins.opportunity,
     });
   }
 
   return {
     snapshot_date: summary.snapshot_date,
     top_new: topNew,
-    trending,
+    trending: trending,
     ai_insights: aiInsightsRows,
   };
 }

@@ -8,14 +8,57 @@
  * 3. Execute as: "Me" | Who has access: "Anyone".
  * 4. Copy URL Web App dán vào GSHEET_WEBHOOK_URL trong file .env.
  */
+var SHEET_HEADERS = {
+  Top_New: [
+    'Date',
+    'Store',
+    'Country',
+    'Title',
+    'Developer',
+    'Sub-Genre',
+    'Release Date',
+    'Days Old',
+    'Daily Downloads',
+    'Rank',
+    'Rank Change',
+    'URL',
+  ],
+  Trending: [
+    'Date',
+    'Store',
+    'Country',
+    'Title',
+    'Sub-Genre',
+    'Rising Score',
+    'Daily Downloads',
+    'Ratings Delta',
+    'Rank',
+    'Rank Change',
+    'URL',
+  ],
+  AI_Insights: [
+    'Date',
+    'Store',
+    'Title',
+    'Sub-Genre',
+    'Core Mechanic',
+    'Top Praise',
+    'Ads Pain',
+    'Difficulty Pain',
+    'Bugs Pain',
+    'UX Pain',
+    'Opportunity',
+  ],
+};
+
 function doPost(e) {
   try {
     var payload = JSON.parse(e.postData.contents);
     var ss = SpreadsheetApp.getActiveSpreadsheet();
 
-    var addedTopNew = appendRows_(ss, 'Top_New', payload.top_new || []);
-    var addedTrending = appendRows_(ss, 'Trending', payload.trending || []);
-    var addedAi = appendRows_(ss, 'AI_Insights', payload.ai_insights || []);
+    var addedTopNew = appendRows_(ss, 'Top_New', SHEET_HEADERS.Top_New, payload.top_new || []);
+    var addedTrending = appendRows_(ss, 'Trending', SHEET_HEADERS.Trending, payload.trending || []);
+    var addedAi = appendRows_(ss, 'AI_Insights', SHEET_HEADERS.AI_Insights, payload.ai_insights || []);
 
     return ContentService.createTextOutput(
       JSON.stringify({
@@ -35,7 +78,7 @@ function doPost(e) {
   }
 }
 
-function appendRows_(ss, sheetName, rows) {
+function appendRows_(ss, sheetName, defaultHeaders, rows) {
   if (!rows || !rows.length) return 0;
 
   var sheet = ss.getSheetByName(sheetName);
@@ -43,7 +86,7 @@ function appendRows_(ss, sheetName, rows) {
     sheet = ss.insertSheet(sheetName);
   }
 
-  var headers = Object.keys(rows[0]);
+  var headers = defaultHeaders && defaultHeaders.length ? defaultHeaders : Object.keys(rows[0]);
   if (sheet.getLastRow() === 0) {
     sheet.appendRow(headers);
     sheet.getRange(1, 1, 1, headers.length).setFontWeight('bold');
