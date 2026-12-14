@@ -1,0 +1,29 @@
+{
+  "name": "puzzle-market-agent",
+  "version": "1.0.0",
+  "description": "Free automated Puzzle game market research & AI agent analyzer for Google Play and Apple App Store",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "tsc",
+    "collect": "tsx src/cli/collect.ts",
+    "analyze-ai": "tsx src/cli/analyzeAi.ts",
+    "report": "tsx src/cli/report.ts",
+    "notify": "tsx src/cli/notify.ts",
+    "daily": "tsx src/cli/daily.ts",
+    "run": "tsx src/cli/run.ts"
+  },
+  "dependencies": {
+    "@google/genai": "^3.9.0",
+    "better-sqlite3": "^13.2.0",
+    "cheerio": "^1.0.0",
+    "dotenv": "^18.0.10",
+    "google-play-scraper": "^10.1.4"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.13",
+    "@types/node": "^24.0.0",
+    "tsx": "^4.23.16",
+    "typescript": "^5.8.0"
+  }
+}

@@ -1,0 +1,61 @@
+name: Daily Puzzle Market Research
+
+on:
+  schedule:
+    # 01:00 UTC = 08:00 sáng giờ Việt Nam (GMT+7)
+    - cron: '0 1 * * *'
+  workflow_dispatch:
+    inputs:
+      countries:
+        description: 'Danh sách thị trường (vd: us,vn,gb)'
+        required: false
+        default: 'us,vn,gb'
+      ai_limit:
+        description: 'Số game tối đa gửi AI phân tích mỗi ngày'
+        required: false
+        default: '12'
+
+permissions:
+  contents: write
+
+jobs:
+  daily-pipeline:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run Daily Pipeline (collect -> analyze-ai -> report -> notify)
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ secrets.GEMINI_MODEL || 'gemini-2.5-flash' }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          GSHEET_WEBHOOK_URL: ${{ secrets.GSHEET_WEBHOOK_URL }}
+        run: npm run daily -- --countries=${{ github.event.inputs.countries || 'us,vn,gb' }} --ai-limit=${{ github.event.inputs.ai_limit || '12' }}
+
+      - name: Upload Report Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: puzzle-market-report-${{ github.run_number }}
+          path: |
+            reports/*.md
+            reports/*.csv
+          retention-days: 30
+
+      - name: Commit market.db and reports back to repository
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add data/market.db reports/*.md reports/*.csv
+          git diff --staged --quiet || git commit -m "chore(daily): puzzle market report $(date -u +%F)"
+          git push
