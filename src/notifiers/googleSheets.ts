@@ -196,8 +196,11 @@ export async function sendGoogleSheetsReport(params: {
 
   // Google Apps Script web apps frequently return a 302 redirect on POST before serving JSON.
   // Use manual redirect handling so POST body doesn't get lost or turned into unintended failure.
+  if (payload.top_new.length > 0) {
+    console.log('[GoogleSheets] Sample top_new[0] JSON:', JSON.stringify(payload.top_new[0]));
+  }
   const body = JSON.stringify(payload);
-  let res = await fetch(webhookUrl!, {
+  let res = await fetch(webhookUrl, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body,

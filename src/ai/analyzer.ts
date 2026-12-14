@@ -1,6 +1,6 @@
 import 'dotenv/config';
 import { GoogleGenAI, Type } from '@google/genai';
-import { NEW_GAME_30D, NEW_GAME_7D, isConfiguredSecret } from '../config.js';
+import { DEFAULT_GEMINI_MODEL, NEW_GAME_30D, NEW_GAME_7D, isConfiguredSecret } from '../config.js';
 import type { MarketDatabase } from '../db/database.js';
 import {
   fetchAppDescriptionIfMissing,
@@ -149,7 +149,7 @@ export async function runAiMarketAnalysis(
   }
 
   const limit = options.limit ?? 12;
-  const model = process.env.GEMINI_MODEL?.trim() || 'gemini-2.5-flash';
+  const model = process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL;
   const ai = new GoogleGenAI({ apiKey: apiKey! });
   const appsMap = db.getAllAppsMap();
   const priorityGames = selectPriorityGames(metrics, limit);

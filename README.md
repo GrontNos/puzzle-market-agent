@@ -12,7 +12,7 @@ AI Agent tự động thu thập và phân tích thị trường game **Puzzle**
 - `src/scrapers/reviews.ts`: Cào tối đa 60 review mới nhất, giữ tỷ lệ cân bằng tối đa 35 review 1–3★ (điểm yếu) + 15 review 4–5★ (điểm hút).
 - `src/db/database.ts`: Lưu SQLite tại `data/market.db` (`apps`, `daily_snapshots`, `ai_insights`).
 - `src/analyzer/metrics.ts`: Tính `days_since_release`, `daily_downloads`, `daily_ratings_delta`, `rank_change`, `rising_score` và đối chiếu chéo Android/iOS.
-- `src/ai/analyzer.ts`: Dùng `@google/genai` (`gemini-2.5-flash`) phân loại `sub_genre`, `core_mechanic`, `top_praise`, `pain_points` và `opportunity` cho Top 12 game ưu tiên (cache 3 ngày).
+- `src/ai/analyzer.ts`: Dùng `@google/genai` (`gemini-3.5-flash-lite`) phân loại `sub_genre`, `core_mechanic`, `top_praise`, `pain_points` và `opportunity` cho Top 12 game ưu tiên (cache 3 ngày).
 - `src/report/generator.ts`: Xuất `reports/YYYY-MM-DD.md` (5 bảng) và `reports/YYYY-MM-DD.csv`.
 - `src/notifiers/`: Gửi Telegram HTML + file CSV (`telegram.ts`) và đẩy JSON sang Google Sheets (`googleSheets.ts` + [`scripts/google-sheets-webhook.gs`](scripts/google-sheets-webhook.gs)).
 
@@ -31,7 +31,7 @@ Mở file `.env` (đã tạo sẵn) và dán key nếu muốn dùng tính năng 
 
 ```env
 GEMINI_API_KEY=PASTE_YOUR_GEMINI_API_KEY_HERE
-GEMINI_MODEL=gemini-2.5-flash
+GEMINI_MODEL=gemini-3.5-flash-lite
 TELEGRAM_BOT_TOKEN=
 TELEGRAM_CHAT_ID=
 GSHEET_WEBHOOK_URL=

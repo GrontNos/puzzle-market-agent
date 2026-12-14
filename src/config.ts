@@ -30,6 +30,7 @@ export const GP_MAX_SIMILAR_SEEDS = 30;
 
 export const NEW_GAME_7D = 7;
 export const NEW_GAME_30D = 30;
+export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 
 export const DB_PATH = path.resolve(process.cwd(), 'data', 'market.db');
 export const REPORTS_DIR = path.resolve(process.cwd(), 'reports');
