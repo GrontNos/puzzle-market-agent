@@ -9,13 +9,13 @@
  *    - 🚀 Top Game Mới ≤ 30 Ngày      (Xanh dương / Royal Blue)
  *    - 🔥 Top Game Đang Nổi (Trending)(Cam / Orange)
  *    - 🧠 AI Phân Tích Đối Thủ        (Tím / Purple)
- * 3. Ô B2 có Dropdown chọn hiển thị "Tất cả bảng (All)" hoặc lọc riêng từng bảng
- *    qua trigger tự động onEdit(e).
+ * 3. Row 2 có 2 Dropdown điều khiển qua trigger tự động onEdit(e):
+ *    - Ô B2 (Hiển thị): xem Tất cả bảng hoặc lọc riêng từng bảng.
+ *    - Ô D2 (Sort by):  Mặc định | Download | Release Date.
  *
  * Hướng dẫn cập nhật Apps Script:
- * 1. Mở Google Sheet -> Extensions -> Apps Script -> thay toàn bộ code bằng file này -> Ctrl+S.
+ * 1. Mở Google Sheet -> Extensions -> Apps Script -> dán toàn bộ file này -> Ctrl+S.
  * 2. Bấm Deploy -> Manage deployments -> biểu tượng bút chì (Edit) -> Version: "New version" -> Deploy.
- *    (Giữ nguyên được URL Webhook cũ trong .env / GitHub Secrets).
  */
 
 var DROPDOWN_ALL = 'Tất cả bảng (All)';
@@ -31,6 +31,11 @@ var DROPDOWN_OPTIONS = [
   SECTION_TRENDING,
   SECTION_AI,
 ];
+
+var SORT_DEFAULT = 'Mặc định';
+var SORT_DOWNLOAD = 'Download';
+var SORT_RELEASE_DATE = 'Release Date';
+var SORT_OPTIONS = [SORT_DEFAULT, SORT_DOWNLOAD, SORT_RELEASE_DATE];
 
 var SHEET_HEADERS = {
   Top_New: [
@@ -53,6 +58,7 @@ var SHEET_HEADERS = {
     'Country',
     'Title',
     'Sub-Genre',
+    'Release Date',
     'Rising Score',
     'Daily Downloads',
     'Ratings Delta',
@@ -110,32 +116,54 @@ function doPost(e) {
       .setVerticalAlignment('middle');
     sheet.setRowHeight(1, 36);
 
-    // Row 2: Interactive Dropdown Filter
+    // Row 2: Interactive Controls (B2 = View Filter, D2 = Sort By)
     sheet
       .getRange(2, 1)
-      .setValue('Chế độ hiển thị:')
+      .setValue('Hiển thị:')
       .setBackground('#1E293B')
       .setFontColor('#E2E8F0')
       .setFontWeight('bold')
       .setVerticalAlignment('middle');
 
-    var dropdownCell = sheet.getRange(2, 2);
-    var rule = SpreadsheetApp.newDataValidation()
+    var viewRule = SpreadsheetApp.newDataValidation()
       .requireValueInList(DROPDOWN_OPTIONS, true)
       .setAllowInvalid(false)
       .build();
-    dropdownCell
-      .setDataValidation(rule)
+    sheet
+      .getRange(2, 2)
+      .setDataValidation(viewRule)
       .setValue(DROPDOWN_ALL)
       .setBackground('#FFFFFF')
       .setFontColor('#0F172A')
       .setFontWeight('bold')
       .setVerticalAlignment('middle');
 
-    sheet.getRange(2, 3, 1, maxCols - 2).merge();
     sheet
       .getRange(2, 3)
-      .setValue('👉 Chọn ở ô B2 để xem tất cả hoặc lọc riêng từng bảng bên dưới')
+      .setValue('Sort by:')
+      .setBackground('#1E293B')
+      .setFontColor('#E2E8F0')
+      .setFontWeight('bold')
+      .setHorizontalAlignment('right')
+      .setVerticalAlignment('middle');
+
+    var sortRule = SpreadsheetApp.newDataValidation()
+      .requireValueInList(SORT_OPTIONS, true)
+      .setAllowInvalid(false)
+      .build();
+    sheet
+      .getRange(2, 4)
+      .setDataValidation(sortRule)
+      .setValue(SORT_DEFAULT)
+      .setBackground('#FFFFFF')
+      .setFontColor('#0F172A')
+      .setFontWeight('bold')
+      .setVerticalAlignment('middle');
+
+    sheet.getRange(2, 5, 1, maxCols - 4).merge();
+    sheet
+      .getRange(2, 5)
+      .setValue('👉 Chọn B2 để lọc bảng • Chọn D2 (Download / Release Date) để sắp xếp')
       .setBackground('#1E293B')
       .setFontColor('#94A3B8')
       .setFontStyle('italic')
@@ -178,7 +206,7 @@ function doPost(e) {
       bannerBg: '#C2410C',
       headerBg: '#EA580C',
       zebraBg: '#FFF7ED',
-      numericCols: [7, 8, 9, 10],
+      numericCols: [8, 9, 10, 11],
     });
 
     // Table 4: AI Phân Tích Đối Thủ (Purple)
@@ -192,8 +220,8 @@ function doPost(e) {
       numericCols: [],
     });
 
-    // Set comfortable column widths so tables are readable immediately
-    var widths = [110, 105, 78, 230, 175, 145, 115, 90, 125, 80, 105, 220];
+    // Column widths
+    var widths = [110, 105, 85, 230, 175, 145, 115, 95, 125, 95, 105, 220];
     for (var c = 0; c < widths.length; c++) {
       sheet.setColumnWidth(c + 1, widths[c]);
     }
@@ -219,53 +247,198 @@ function doPost(e) {
 }
 
 /**
- * Trigger tự động chạy khi chỉnh sửa ô B2 trên bất kỳ tab "Report (...)" nào
+ * Trigger tự động chạy khi chỉnh sửa B2 (Hiển thị) hoặc D2 (Sort by) trên tab "Report (...)"
  */
 function onEdit(e) {
   if (!e || !e.range) return;
   var sheet = e.range.getSheet();
   var name = sheet.getName();
   if (name.indexOf('Report (') !== 0) return;
-  if (e.range.getRow() !== 2 || e.range.getColumn() !== 2) return;
+  if (e.range.getRow() !== 2) return;
 
-  var selected = String(e.value || e.range.getValue() || DROPDOWN_ALL).trim();
+  var col = e.range.getColumn();
+  if (col !== 2 && col !== 4) return;
+
+  var sections = parseSections_(sheet);
+  if (!sections.length) return;
+
+  if (col === 4) {
+    var sortBy = String(e.value || e.range.getValue() || SORT_DEFAULT).trim();
+    sortAllSections_(sheet, sections, sortBy);
+  }
+
+  var viewFilter = String(sheet.getRange(2, 2).getValue() || DROPDOWN_ALL).trim();
+  applyViewFilter_(sheet, sections, viewFilter);
+}
+
+function parseSections_(sheet) {
   var lastRow = sheet.getLastRow();
-  if (lastRow < 4) return;
+  if (lastRow < 4) return [];
 
-  // Luôn hiện lại toàn bộ trước khi lọc
-  sheet.showRows(4, lastRow - 3);
-  if (!selected || selected === DROPDOWN_ALL) return;
+  var sectionConfigs = [
+    { prefix: SECTION_7D, zebraBg: '#ECFDF5', headers: SHEET_HEADERS.Top_New },
+    { prefix: SECTION_30D, zebraBg: '#EFF6FF', headers: SHEET_HEADERS.Top_New },
+    { prefix: SECTION_TRENDING, zebraBg: '#FFF7ED', headers: SHEET_HEADERS.Trending },
+    { prefix: SECTION_AI, zebraBg: '#F5F3FF', headers: SHEET_HEADERS.AI_Insights },
+  ];
 
-  var sectionPrefixes = [SECTION_7D, SECTION_30D, SECTION_TRENDING, SECTION_AI];
   var colA = sheet.getRange(4, 1, lastRow - 3, 1).getValues();
   var sections = [];
 
   for (var i = 0; i < colA.length; i++) {
     var cellText = String(colA[i][0] || '');
-    for (var s = 0; s < sectionPrefixes.length; s++) {
-      if (cellText.indexOf(sectionPrefixes[s]) === 0) {
+    for (var s = 0; s < sectionConfigs.length; s++) {
+      if (cellText.indexOf(sectionConfigs[s].prefix) === 0) {
         if (sections.length > 0) {
           sections[sections.length - 1].endRow = i + 4 - 1;
         }
         sections.push({
-          key: sectionPrefixes[s],
-          startRow: i + 4,
+          key: sectionConfigs[s].prefix,
+          zebraBg: sectionConfigs[s].zebraBg,
+          colCount: sectionConfigs[s].headers.length,
+          bannerRow: i + 4,
+          headerRow: i + 5,
+          dataStartRow: i + 6,
           endRow: lastRow,
         });
         break;
       }
     }
   }
+  return sections;
+}
+
+function applyViewFilter_(sheet, sections, selected) {
+  var lastRow = sheet.getLastRow();
+  if (lastRow < 4) return;
+
+  sheet.showRows(4, lastRow - 3);
+  if (!selected || selected === DROPDOWN_ALL) return;
 
   for (var k = 0; k < sections.length; k++) {
     var sec = sections[k];
     if (sec.key !== selected) {
-      var count = sec.endRow - sec.startRow + 1;
+      var count = sec.endRow - sec.bannerRow + 1;
       if (count > 0) {
-        sheet.hideRows(sec.startRow, count);
+        sheet.hideRows(sec.bannerRow, count);
       }
     }
   }
+}
+
+function sortAllSections_(sheet, sections, sortBy) {
+  for (var s = 0; s < sections.length; s++) {
+    var sec = sections[s];
+    if (sec.key === SECTION_AI) continue;
+
+    // Exclude trailing blank spacer row
+    var dataEndRow = sec.endRow;
+    while (dataEndRow >= sec.dataStartRow && String(sheet.getRange(dataEndRow, 1).getValue() || '') === '') {
+      dataEndRow--;
+    }
+    var rowCount = dataEndRow - sec.dataStartRow + 1;
+    if (rowCount <= 1) continue;
+
+    var headerRowVals = sheet.getRange(sec.headerRow, 1, 1, sec.colCount).getValues()[0];
+    var colIdx = buildHeaderIndexMap_(headerRowVals);
+    var dataRange = sheet.getRange(sec.dataStartRow, 1, rowCount, sec.colCount);
+    var rows = dataRange.getValues();
+
+    // Skip placeholder empty row
+    if (rows.length === 1 && String(rows[0][0] || '').indexOf('Không có dữ liệu') === 0) {
+      continue;
+    }
+
+    rows.sort(function (a, b) {
+      if (sortBy === SORT_DOWNLOAD) {
+        var dlA = parseNumberOrNull_(a[colIdx['Daily Downloads']]);
+        var dlB = parseNumberOrNull_(b[colIdx['Daily Downloads']]);
+        var cmpDl = compareNullableDesc_(dlA, dlB);
+        if (cmpDl !== 0) return cmpDl;
+        var ratA = parseNumberOrNull_(a[colIdx['Ratings Delta']]);
+        var ratB = parseNumberOrNull_(b[colIdx['Ratings Delta']]);
+        var cmpRat = compareNullableDesc_(ratA, ratB);
+        if (cmpRat !== 0) return cmpRat;
+      } else if (sortBy === SORT_RELEASE_DATE) {
+        var dtA = parseDateMsOrNull_(a[colIdx['Release Date']]);
+        var dtB = parseDateMsOrNull_(b[colIdx['Release Date']]);
+        var cmpDt = compareNullableDesc_(dtA, dtB);
+        if (cmpDt !== 0) return cmpDt;
+      } else {
+        // Mặc định: Trending theo Rising Score desc, Top_New theo Daily Downloads desc
+        if (colIdx['Rising Score'] !== undefined) {
+          var rsA = parseNumberOrNull_(a[colIdx['Rising Score']]);
+          var rsB = parseNumberOrNull_(b[colIdx['Rising Score']]);
+          var cmpRs = compareNullableDesc_(rsA, rsB);
+          if (cmpRs !== 0) return cmpRs;
+        } else {
+          var defDlA = parseNumberOrNull_(a[colIdx['Daily Downloads']]);
+          var defDlB = parseNumberOrNull_(b[colIdx['Daily Downloads']]);
+          var cmpDefDl = compareNullableDesc_(defDlA, defDlB);
+          if (cmpDefDl !== 0) return cmpDefDl;
+        }
+      }
+
+      // Tie-breaker: Rank ascending (1, 2, 3...)
+      var rA = parseNumberOrNull_(a[colIdx['Rank']]);
+      var rB = parseNumberOrNull_(b[colIdx['Rank']]);
+      return compareNullableAsc_(rA, rB);
+    });
+
+    var backgrounds = [];
+    for (var r = 0; r < rows.length; r++) {
+      var bg = r % 2 === 1 ? sec.zebraBg : '#FFFFFF';
+      var bgRow = [];
+      for (var c = 0; c < sec.colCount; c++) {
+        bgRow.push(bg);
+      }
+      backgrounds.push(bgRow);
+    }
+
+    dataRange.setValues(rows).setBackgrounds(backgrounds);
+  }
+}
+
+function buildHeaderIndexMap_(headers) {
+  var map = {};
+  for (var i = 0; i < headers.length; i++) {
+    map[String(headers[i] || '').trim()] = i;
+  }
+  return map;
+}
+
+function parseNumberOrNull_(val) {
+  if (val === null || val === undefined || val === '') return null;
+  if (typeof val === 'number') return isNaN(val) ? null : val;
+  var cleaned = String(val).replace(/,/g, '').trim();
+  if (!cleaned) return null;
+  var num = Number(cleaned);
+  return isNaN(num) ? null : num;
+}
+
+function parseDateMsOrNull_(val) {
+  if (val === null || val === undefined || val === '') return null;
+  if (val instanceof Date) {
+    return isNaN(val.getTime()) ? null : val.getTime();
+  }
+  var str = String(val).trim();
+  if (!str) return null;
+  var ms = Date.parse(str);
+  return isNaN(ms) ? null : ms;
+}
+
+function compareNullableDesc_(a, b) {
+  if (a === null && b === null) return 0;
+  if (a === null) return 1;
+  if (b === null) return -1;
+  return b - a;
+}
+
+function compareNullableAsc_(a, b) {
+  if (a === null && b === null) return 0;
+  if (a === null) return 1;
+  if (b === null) return -1;
+  return a - b;
 }
 
 function writeSectionTable_(sheet, startRow, maxCols, cfg) {
@@ -308,7 +481,9 @@ function writeSectionTable_(sheet, startRow, maxCols, cfg) {
       .setBackground(cfg.zebraBg)
       .setFontColor('#64748B')
       .setFontStyle('italic');
-    sheet.getRange(headerRow, 1, 2, colCount).setBorder(true, true, true, true, true, true, '#CBD5E1', SpreadsheetApp.BorderStyle.SOLID);
+    sheet
+      .getRange(headerRow, 1, 2, colCount)
+      .setBorder(true, true, true, true, true, true, '#CBD5E1', SpreadsheetApp.BorderStyle.SOLID);
     nextRow = emptyRow + 2;
   } else {
     var values = [];

@@ -23,6 +23,7 @@ export interface TrendingSheetRow {
   Country: string;
   Title: string;
   'Sub-Genre': string;
+  'Release Date': string;
   'Rising Score': number;
   'Daily Downloads': number | string;
   'Ratings Delta': number;
@@ -109,6 +110,7 @@ function serializeTrendingRow(
     Country: m.country.toUpperCase(),
     Title: m.title,
     'Sub-Genre': insight?.sub_genre ?? '',
+    'Release Date': m.release_date ?? '',
     'Rising Score': m.rising_score,
     'Daily Downloads': m.daily_downloads ?? '',
     'Ratings Delta': m.daily_ratings_delta,
