@@ -47,6 +47,16 @@ export interface AiInsightSheetRow {
 
 export interface GoogleSheetsPayload {
   snapshot_date: string;
+  summary: {
+    countries: string[];
+    total_apps: number;
+    google_play_count: number;
+    app_store_count: number;
+    new_7d_count: number;
+    new_30d_count: number;
+    is_estimated_baseline: boolean;
+  };
+  top_new_7d: TopNewSheetRow[];
   top_new: TopNewSheetRow[];
   trending: TrendingSheetRow[];
   ai_insights: AiInsightSheetRow[];
@@ -56,6 +66,7 @@ export interface GoogleSheetsNotifyResult {
   sent: boolean;
   skippedReason?: string;
   counts: {
+    top_new_7d: number;
     top_new: number;
     trending: number;
     ai_insights: number;
@@ -112,6 +123,11 @@ export function buildGoogleSheetsPayload(
   metrics: AnalyzedAppMetric[],
   insightsMap: Map<string, AiInsightRecord>,
 ): GoogleSheetsPayload {
+  const topNew7d = [...summary.top_new_7d_gp, ...summary.top_new_7d_ios]
+    .sort((a, b) => b.rising_score - a.rising_score)
+    .slice(0, 20)
+    .map((m) => serializeTopNewRow(m, insightsMap));
+
   const topNew = [...summary.top_new_30d_gp, ...summary.top_new_30d_ios]
     .sort((a, b) => b.rising_score - a.rising_score)
     .slice(0, 40)
@@ -150,6 +166,16 @@ export function buildGoogleSheetsPayload(
 
   return {
     snapshot_date: summary.snapshot_date,
+    summary: {
+      countries: summary.countries.map((c) => c.toUpperCase()),
+      total_apps: summary.total_apps_analyzed,
+      google_play_count: summary.google_play_count,
+      app_store_count: summary.app_store_count,
+      new_7d_count: summary.new_7d_count,
+      new_30d_count: summary.new_30d_count,
+      is_estimated_baseline: summary.is_estimated_baseline,
+    },
+    top_new_7d: topNew7d,
     top_new: topNew,
     trending: trending,
     ai_insights: aiInsightsRows,
@@ -168,6 +194,7 @@ export async function sendGoogleSheetsReport(params: {
     params.insightsMap,
   );
   const counts = {
+    top_new_7d: payload.top_new_7d.length,
     top_new: payload.top_new.length,
     trending: payload.trending.length,
     ai_insights: payload.ai_insights.length,
@@ -222,7 +249,8 @@ export async function sendGoogleSheetsReport(params: {
     throw new Error(`Google Sheets webhook failed (${res.status}): ${text.slice(0, 300)}`);
   }
 
-  console.log('[GoogleSheets] Uploaded rows:', counts);
+  const responseText = await res.text().catch(() => '');
+  console.log('[GoogleSheets] Uploaded rows:', counts, responseText ? `| Response: ${responseText}` : '');
   return {
     sent: true,
     counts,

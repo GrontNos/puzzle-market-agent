@@ -64,4 +64,4 @@ Workflow đã có sẵn tại [`.github/workflows/daily-puzzle-report.yml`](.git
 3. Workflow tự chạy hằng ngày và tự commit `data/market.db` + `reports/` vào repo.
 
 ### Google Sheets Webhook
-Copy toàn bộ mã trong [`scripts/google-sheets-webhook.gs`](scripts/google-sheets-webhook.gs) vào **Google Sheet → Extensions → Apps Script**, chọn **Deploy → New deployment → Web app** (*Anyone*), rồi dán URL vào `GSHEET_WEBHOOK_URL` trong `.env`.
+Copy toàn bộ mã trong [`scripts/google-sheets-webhook.gs`](scripts/google-sheets-webhook.gs) vào **Google Sheet → Extensions → Apps Script**, chọn **Deploy → New deployment → Web app** (*Anyone*), rồi dán URL vào `GSHEET_WEBHOOK_URL` trong `.env`. Mỗi lần chạy sẽ tự tạo 1 tab riêng `Report (DD/MM/YYYY)` (không ghi đè tab cũ) gồm đủ 4 bảng tô màu riêng và ô dropdown `B2` để lọc bảng.

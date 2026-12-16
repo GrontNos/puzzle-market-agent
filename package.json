@@ -11,7 +11,8 @@
     "report": "tsx src/cli/report.ts",
     "notify": "tsx src/cli/notify.ts",
     "daily": "tsx src/cli/daily.ts",
-    "run": "tsx src/cli/run.ts"
+    "run": "tsx src/cli/run.ts",
+    "build:exe": "powershell -ExecutionPolicy Bypass -File launcher/build-exe.ps1"
   },
   "dependencies": {
     "@google/genai": "^3.9.0",
