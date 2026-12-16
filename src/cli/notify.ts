@@ -1,4 +1,4 @@
-import 'dotenv/config';
+import '../env.js';
 import path from 'node:path';
 import { analyzeSnapshotDate, buildReportSummary } from '../analyzer/metrics.js';
 import { REPORTS_DIR } from '../config.js';

@@ -1,4 +1,4 @@
-import 'dotenv/config';
+import '../env.js';
 import { isConfiguredSecret } from '../config.js';
 import type { AiInsightRecord, AnalyzedAppMetric, ReportSummary } from '../types.js';
 

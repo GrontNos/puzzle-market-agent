@@ -1,4 +1,4 @@
-import 'dotenv/config';
+import '../env.js';
 import { analyzeSnapshotDate } from '../analyzer/metrics.js';
 import { runAiMarketAnalysis } from '../ai/analyzer.js';
 import { MarketDatabase } from '../db/database.js';

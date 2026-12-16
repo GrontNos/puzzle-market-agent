@@ -1,4 +1,4 @@
-import 'dotenv/config';
+import '../env.js';
 import { GoogleGenAI, Type } from '@google/genai';
 import { DEFAULT_GEMINI_MODEL, NEW_GAME_30D, NEW_GAME_7D, isConfiguredSecret } from '../config.js';
 import type { MarketDatabase } from '../db/database.js';

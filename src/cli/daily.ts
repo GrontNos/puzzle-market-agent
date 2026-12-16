@@ -1,4 +1,4 @@
-import 'dotenv/config';
+import '../env.js';
 import { runAnalyzeAiCli } from './analyzeAi.js';
 import { parseCollectArgs, runCollect } from './collect.js';
 import { runNotifyCli } from './notify.js';
