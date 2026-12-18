@@ -66,6 +66,66 @@ export function computeRisingScore(params: {
   return Math.round(rawScore * 100) / 100;
 }
 
+function isVersionAboveInitial(version?: string | null): boolean {
+  if (!version) return false;
+  const match = version.trim().match(/^(\d+)(?:\.(\d+))?(?:\.(\d+))?/);
+  if (!match) return false;
+  const major = Number(match[1] ?? 0);
+  const minor = Number(match[2] ?? 0);
+  const patch = Number(match[3] ?? 0);
+  if (major >= 2) return true;
+  if (major === 1 && minor >= 1) return true;
+  if (major === 1 && minor === 0 && patch >= 2) return true;
+  return false;
+}
+
+function buildReleaseFlag(params: {
+  store: AnalyzedAppMetric['store'];
+  storeReleaseDate: string | null;
+  effectiveReleaseDate: string | null;
+  releaseSource: string;
+  version: string | null;
+  realInstalls: number | null;
+  snapshotDate: string;
+}): string {
+  const {
+    store,
+    storeReleaseDate,
+    effectiveReleaseDate,
+    releaseSource,
+    version,
+    realInstalls,
+    snapshotDate,
+  } = params;
+
+  if (
+    storeReleaseDate &&
+    effectiveReleaseDate &&
+    effectiveReleaseDate < storeReleaseDate
+  ) {
+    return `⚠️ Ra sớm hơn (${releaseSource}: ${effectiveReleaseDate})`;
+  }
+
+  if (store !== 'google_play' || !storeReleaseDate) return '';
+
+  const storeAge = Math.max(0, diffDaysIso(snapshotDate, storeReleaseDate));
+  const aboveInitial = isVersionAboveInitial(version);
+  const installs = realInstalls ?? 0;
+
+  if (storeAge <= NEW_GAME_7D && (aboveInitial || installs >= 10000)) {
+    const reasonParts: string[] = [];
+    if (aboveInitial && version) reasonParts.push(`v${version}`);
+    if (installs >= 10000) reasonParts.push(`${installs.toLocaleString('en-US')} installs`);
+    return `⚠️ Có thể đã test trước (${reasonParts.join(', ')})`;
+  }
+
+  if (storeAge <= 14 && aboveInitial && installs >= 5000) {
+    return `⚠️ Soft-launch (v${version})`;
+  }
+
+  return '';
+}
+
 export function analyzeSnapshotDate(
   db: MarketDatabase,
   snapshotDate: string,
@@ -75,6 +135,23 @@ export function analyzeSnapshotDate(
   const todaySnaps = db.getSnapshotsByDate(snapshotDate, countries);
   const prevSnapsMap = db.getPreviousSnapshotsMap(snapshotDate, countries);
 
+  // Build iOS earliest release lookup by normalized title + developer to catch GP apps released earlier on iOS
+  const iosEarliestByTitle = new Map<string, { releaseDate: string; devNorm: string }>();
+  for (const app of appsMap.values()) {
+    if (app.store !== 'app_store') continue;
+    const iosDate = app.effective_release_date ?? app.release_date;
+    if (!iosDate) continue;
+    const key = normalizeTitle(app.title);
+    if (!key) continue;
+    const existing = iosEarliestByTitle.get(key);
+    if (!existing || iosDate < existing.releaseDate) {
+      iosEarliestByTitle.set(key, {
+        releaseDate: iosDate,
+        devNorm: normalizeText(app.developer),
+      });
+    }
+  }
+
   const analyzed: AnalyzedAppMetric[] = [];
 
   for (const snap of todaySnaps) {
@@ -82,8 +159,37 @@ export function analyzeSnapshotDate(
     if (!app) continue;
 
     const prev = prevSnapsMap.get(`${snap.store}::${snap.country}::${snap.app_id}`);
+
+    let effectiveReleaseDate = app.effective_release_date ?? app.release_date;
+    let releaseDateSource = app.release_date_source ?? (app.release_date ? 'store' : 'unknown');
+
+    if (snap.store === 'google_play') {
+      const gpNormTitle = normalizeTitle(app.title);
+      const iosMatch = gpNormTitle ? iosEarliestByTitle.get(gpNormTitle) : undefined;
+      if (iosMatch && (!effectiveReleaseDate || iosMatch.releaseDate < effectiveReleaseDate)) {
+        const gpDevNorm = normalizeText(app.developer);
+        const devSimilarity = tokenJaccard(gpDevNorm, iosMatch.devNorm);
+        if (devSimilarity >= 0.3 || gpNormTitle.split(' ').length >= 2) {
+          effectiveReleaseDate = iosMatch.releaseDate;
+          releaseDateSource = 'ios_cross_platform';
+        }
+      }
+    }
+
     const daysSinceRelease =
-      app.release_date != null ? Math.max(0, diffDaysIso(snapshotDate, app.release_date)) : null;
+      effectiveReleaseDate != null
+        ? Math.max(0, diffDaysIso(snapshotDate, effectiveReleaseDate))
+        : null;
+
+    const releaseFlag = buildReleaseFlag({
+      store: snap.store,
+      storeReleaseDate: app.release_date,
+      effectiveReleaseDate,
+      releaseSource: releaseDateSource,
+      version: app.version ?? null,
+      realInstalls: snap.real_installs,
+      snapshotDate,
+    });
 
     let isEstimatedBaseline = false;
     let daysGap = 1;
@@ -143,6 +249,10 @@ export function analyzeSnapshotDate(
       title: app.title,
       developer: app.developer,
       release_date: app.release_date,
+      effective_release_date: effectiveReleaseDate,
+      release_date_source: releaseDateSource,
+      release_flag: releaseFlag,
+      version: app.version ?? null,
       url: app.url,
       icon_url: app.icon_url,
       bundle_id: app.bundle_id,

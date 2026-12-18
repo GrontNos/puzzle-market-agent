@@ -14,6 +14,7 @@ export interface TopNewSheetRow {
   'Daily Downloads': number | string;
   Rank: number | string;
   'Rank Change': number | string;
+  'Release Note': string;
   URL: string;
 }
 
@@ -29,6 +30,7 @@ export interface TrendingSheetRow {
   'Ratings Delta': number;
   Rank: number | string;
   'Rank Change': number | string;
+  'Release Note': string;
   URL: string;
 }
 
@@ -90,11 +92,12 @@ function serializeTopNewRow(
     Title: m.title,
     Developer: m.developer,
     'Sub-Genre': insight?.sub_genre ?? '',
-    'Release Date': m.release_date ?? '',
+    'Release Date': m.effective_release_date ?? m.release_date ?? '',
     'Days Old': m.days_since_release ?? '',
     'Daily Downloads': m.daily_downloads ?? '',
     Rank: m.best_rank ?? '',
     'Rank Change': m.is_estimated_baseline ? 0 : m.rank_change,
+    'Release Note': m.release_flag,
     URL: m.url,
   };
 }
@@ -110,12 +113,13 @@ function serializeTrendingRow(
     Country: m.country.toUpperCase(),
     Title: m.title,
     'Sub-Genre': insight?.sub_genre ?? '',
-    'Release Date': m.release_date ?? '',
+    'Release Date': m.effective_release_date ?? m.release_date ?? '',
     'Rising Score': m.rising_score,
     'Daily Downloads': m.daily_downloads ?? '',
     'Ratings Delta': m.daily_ratings_delta,
     Rank: m.best_rank ?? '',
     'Rank Change': m.is_estimated_baseline ? 0 : m.rank_change,
+    'Release Note': m.release_flag,
     URL: m.url,
   };
 }

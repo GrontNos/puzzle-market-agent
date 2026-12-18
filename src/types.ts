@@ -7,7 +7,10 @@ export interface AppRecord {
   app_id: string;
   title: string;
   developer: string;
-  release_date: string | null; // ISO YYYY-MM-DD
+  release_date: string | null; // ISO YYYY-MM-DD (store Production release date)
+  effective_release_date?: string | null; // Earliest known release/soft-launch ISO YYYY-MM-DD
+  release_date_source?: string | null; // 'store' | 'first_seen' | 'review' | 'aptoide' | 'ios_cross_platform'
+  version?: string | null;
   description?: string | null;
   icon_url: string | null;
   url: string;
@@ -51,6 +54,10 @@ export interface AnalyzedAppMetric {
   title: string;
   developer: string;
   release_date: string | null;
+  effective_release_date: string | null;
+  release_date_source: string;
+  release_flag: string;
+  version: string | null;
   url: string;
   icon_url: string | null;
   bundle_id: string | null;

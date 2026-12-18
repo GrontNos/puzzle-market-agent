@@ -37,7 +37,9 @@ function getSubGenreTag(
   insightsMap?: Map<string, AiInsightRecord>,
 ): string {
   const insight = insightsMap?.get(`${r.store}::${r.app_id}`);
-  return insight ? ` \`[${insight.sub_genre}]\`` : '';
+  const subTag = insight ? ` \`[${insight.sub_genre}]\`` : '';
+  const flagTag = r.release_flag ? ` _(${escapeMd(r.release_flag)})_` : '';
+  return `${subTag}${flagTag}`;
 }
 
 function renderStoreTable(
@@ -237,6 +239,10 @@ export function generateCsvReport(
     'title',
     'developer',
     'release_date',
+    'effective_release_date',
+    'release_date_source',
+    'release_flag',
+    'version',
     'days_since_release',
     'top_free_rank',
     'top_grossing_rank',
@@ -270,6 +276,10 @@ export function generateCsvReport(
         escapeCsv(m.title),
         escapeCsv(m.developer),
         escapeCsv(m.release_date),
+        escapeCsv(m.effective_release_date),
+        escapeCsv(m.release_date_source),
+        escapeCsv(m.release_flag),
+        escapeCsv(m.version),
         escapeCsv(m.days_since_release),
         escapeCsv(m.top_free_rank),
         escapeCsv(m.top_grossing_rank),

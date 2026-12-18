@@ -33,6 +33,7 @@ interface ItunesSearchResultItem {
   sellerName?: string;
   artistName?: string;
   releaseDate?: string;
+  version?: string;
   description?: string;
   userRatingCount?: number;
   averageUserRating?: number;
@@ -300,6 +301,7 @@ export async function scrapeAppStore(
       title,
       developer,
       release_date: releaseDate,
+      version: meta?.version ?? null,
       description: meta?.description ? meta.description.slice(0, 1200) : null,
       icon_url: iconUrl,
       url,

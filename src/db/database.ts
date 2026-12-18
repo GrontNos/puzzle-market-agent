@@ -19,6 +19,9 @@ interface RawAppRow {
   title: string;
   developer: string;
   release_date: string | null;
+  effective_release_date: string | null;
+  release_date_source: string | null;
+  version: string | null;
   description: string | null;
   icon_url: string | null;
   url: string;
@@ -117,8 +120,18 @@ export class MarketDatabase {
     `);
 
     const cols = this.db.prepare('PRAGMA table_info(apps)').all() as Array<{ name: string }>;
-    if (!cols.some((c) => c.name === 'description')) {
+    const colNames = new Set(cols.map((c) => c.name));
+    if (!colNames.has('description')) {
       this.db.exec('ALTER TABLE apps ADD COLUMN description TEXT');
+    }
+    if (!colNames.has('version')) {
+      this.db.exec('ALTER TABLE apps ADD COLUMN version TEXT');
+    }
+    if (!colNames.has('effective_release_date')) {
+      this.db.exec('ALTER TABLE apps ADD COLUMN effective_release_date TEXT');
+    }
+    if (!colNames.has('release_date_source')) {
+      this.db.exec('ALTER TABLE apps ADD COLUMN release_date_source TEXT');
     }
   }
 
@@ -126,15 +139,19 @@ export class MarketDatabase {
     const now = new Date().toISOString();
     const existing = this.db
       .prepare(
-        'SELECT matched_keywords, release_date, description, icon_url, bundle_id FROM apps WHERE store = ? AND app_id = ?',
+        'SELECT matched_keywords, release_date, effective_release_date, release_date_source, version, description, icon_url, bundle_id, first_seen_at FROM apps WHERE store = ? AND app_id = ?',
       )
       .get(app.store, app.app_id) as
       | {
           matched_keywords: string;
           release_date: string | null;
+          effective_release_date: string | null;
+          release_date_source: string | null;
+          version: string | null;
           description: string | null;
           icon_url: string | null;
           bundle_id: string | null;
+          first_seen_at: string;
         }
       | undefined;
 
@@ -149,21 +166,43 @@ export class MarketDatabase {
     }
 
     const releaseDate = app.release_date ?? existing?.release_date ?? null;
+    const version = app.version ?? existing?.version ?? null;
     const description = app.description ?? existing?.description ?? null;
     const iconUrl = app.icon_url ?? existing?.icon_url ?? null;
     const bundleId = app.bundle_id ?? existing?.bundle_id ?? null;
 
+    // Keep the earliest known date among store release, incoming effective date, existing effective date, and first_seen_at
+    const firstSeenIso = (existing?.first_seen_at ?? app.first_seen_at ?? now).slice(0, 10);
+    let effectiveDate = existing?.effective_release_date ?? releaseDate;
+    let effectiveSource = existing?.release_date_source ?? (releaseDate ? 'store' : null);
+
+    if (releaseDate && (!effectiveDate || releaseDate < effectiveDate)) {
+      effectiveDate = releaseDate;
+      effectiveSource = 'store';
+    }
+    if (app.effective_release_date && (!effectiveDate || app.effective_release_date < effectiveDate)) {
+      effectiveDate = app.effective_release_date;
+      effectiveSource = app.release_date_source ?? 'store';
+    }
+    if (firstSeenIso && (!effectiveDate || firstSeenIso < effectiveDate)) {
+      effectiveDate = firstSeenIso;
+      effectiveSource = 'first_seen';
+    }
+
     this.db
       .prepare(`
         INSERT INTO apps (
-          store, app_id, title, developer, release_date, description, icon_url, url, bundle_id, matched_keywords, first_seen_at, updated_at
+          store, app_id, title, developer, release_date, effective_release_date, release_date_source, version, description, icon_url, url, bundle_id, matched_keywords, first_seen_at, updated_at
         ) VALUES (
-          @store, @app_id, @title, @developer, @release_date, @description, @icon_url, @url, @bundle_id, @matched_keywords, @first_seen_at, @updated_at
+          @store, @app_id, @title, @developer, @release_date, @effective_release_date, @release_date_source, @version, @description, @icon_url, @url, @bundle_id, @matched_keywords, @first_seen_at, @updated_at
         )
         ON CONFLICT (store, app_id) DO UPDATE SET
           title = excluded.title,
           developer = excluded.developer,
           release_date = COALESCE(excluded.release_date, apps.release_date),
+          effective_release_date = excluded.effective_release_date,
+          release_date_source = excluded.release_date_source,
+          version = COALESCE(excluded.version, apps.version),
           description = COALESCE(excluded.description, apps.description),
           icon_url = COALESCE(excluded.icon_url, apps.icon_url),
           url = excluded.url,
@@ -177,6 +216,9 @@ export class MarketDatabase {
         title: app.title,
         developer: app.developer,
         release_date: releaseDate,
+        effective_release_date: effectiveDate,
+        release_date_source: effectiveSource,
+        version,
         description,
         icon_url: iconUrl,
         url: app.url,
@@ -185,6 +227,34 @@ export class MarketDatabase {
         first_seen_at: app.first_seen_at ?? now,
         updated_at: now,
       });
+  }
+
+  updateEffectiveReleaseDate(
+    store: Store,
+    appId: string,
+    effectiveDate: string,
+    source: string,
+  ): boolean {
+    const existing = this.db
+      .prepare('SELECT effective_release_date, release_date FROM apps WHERE store = ? AND app_id = ?')
+      .get(store, appId) as { effective_release_date: string | null; release_date: string | null } | undefined;
+    if (!existing) return false;
+
+    const currentBest = existing.effective_release_date ?? existing.release_date;
+    if (currentBest && effectiveDate >= currentBest) return false;
+
+    this.db
+      .prepare(
+        'UPDATE apps SET effective_release_date = ?, release_date_source = ?, updated_at = ? WHERE store = ? AND app_id = ?',
+      )
+      .run(effectiveDate, source, new Date().toISOString(), store, appId);
+    return true;
+  }
+
+  updateAppVersion(store: Store, appId: string, version: string): void {
+    this.db
+      .prepare('UPDATE apps SET version = ? WHERE store = ? AND app_id = ?')
+      .run(version, store, appId);
   }
 
   updateAppDescription(store: Store, appId: string, description: string): void {
@@ -255,6 +325,9 @@ export class MarketDatabase {
         title: row.title,
         developer: row.developer,
         release_date: row.release_date,
+        effective_release_date: row.effective_release_date,
+        release_date_source: row.release_date_source,
+        version: row.version,
         description: row.description,
         icon_url: row.icon_url,
         url: row.url,

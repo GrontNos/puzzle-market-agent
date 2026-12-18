@@ -25,6 +25,7 @@ interface RawAppDetail {
   summary?: string;
   description?: string;
   released?: string;
+  version?: string;
   realInstalls?: number;
   maxInstalls?: number;
   minInstalls?: number;
@@ -393,6 +394,7 @@ export async function scrapeGooglePlay(
       title: detail.title,
       developer: detail.developer ?? 'Unknown',
       release_date: releaseDate,
+      version: detail.version ?? null,
       description: (detail.description ?? detail.summary)?.slice(0, 1200) ?? null,
       icon_url: detail.icon ?? null,
       url: detail.url ?? `https://play.google.com/store/apps/details?id=${encodeURIComponent(appId)}`,

@@ -2,6 +2,7 @@ import { DEFAULT_COUNTRIES, getTodayIsoDate } from '../config.js';
 import { MarketDatabase } from '../db/database.js';
 import { scrapeAppStore } from '../scrapers/appStore.js';
 import { scrapeGooglePlay } from '../scrapers/googlePlay.js';
+import { enrichRecentGooglePlayReleases } from '../scrapers/releaseDateEnricher.js';
 
 export interface CollectCliOptions {
   countries: string[];
@@ -74,6 +75,14 @@ export async function runCollect(options: CollectCliOptions): Promise<void> {
           }
         }
       }
+    }
+
+    if (options.stores.includes('google_play')) {
+      console.log('\n[ReleaseEnricher] Checking <= 14d Google Play apps for earlier soft-launch dates & versions...');
+      const enrich = await enrichRecentGooglePlayReleases(db, options.snapshotDate, 14, 45);
+      console.log(
+        `[ReleaseEnricher] Checked=${enrich.checkedCount}, earlierDatesFound=${enrich.updatedDatesCount}, versionsBackfilled=${enrich.updatedVersionsCount}`,
+      );
     }
   } finally {
     db.close();

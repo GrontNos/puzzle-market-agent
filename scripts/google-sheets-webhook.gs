@@ -50,6 +50,7 @@ var SHEET_HEADERS = {
     'Daily Downloads',
     'Rank',
     'Rank Change',
+    'Release Note',
     'URL',
   ],
   Trending: [
@@ -64,6 +65,7 @@ var SHEET_HEADERS = {
     'Ratings Delta',
     'Rank',
     'Rank Change',
+    'Release Note',
     'URL',
   ],
   AI_Insights: [
@@ -96,7 +98,7 @@ function doPost(e) {
     var aiInsights = payload.ai_insights || [];
     var summary = payload.summary || {};
 
-    var maxCols = 12;
+    var maxCols = 13;
 
     // Row 1: Title Banner
     var titleText =
@@ -221,7 +223,7 @@ function doPost(e) {
     });
 
     // Column widths
-    var widths = [110, 105, 85, 230, 175, 145, 115, 95, 125, 95, 105, 220];
+    var widths = [110, 105, 85, 230, 175, 145, 115, 95, 125, 95, 105, 200, 220];
     for (var c = 0; c < widths.length; c++) {
       sheet.setColumnWidth(c + 1, widths[c]);
     }
