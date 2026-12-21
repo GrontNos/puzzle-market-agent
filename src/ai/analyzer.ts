@@ -1,6 +1,16 @@
 import '../env.js';
 import { GoogleGenAI, Type } from '@google/genai';
-import { DEFAULT_GEMINI_MODEL, NEW_GAME_30D, NEW_GAME_7D, isConfiguredSecret } from '../config.js';
+import {
+  deduplicateByStoreApp,
+  matchCrossPlatform,
+  normalizeTitle,
+} from '../analyzer/metrics.js';
+import {
+  classifyMonetizationTier,
+  classifySignalTier,
+  isFilteredSpamOrUtility,
+} from '../analyzer/signals.js';
+import { DEFAULT_GEMINI_MODEL, isConfiguredSecret } from '../config.js';
 import type { MarketDatabase } from '../db/database.js';
 import {
   fetchAppDescriptionIfMissing,
@@ -47,43 +57,107 @@ function normalizeSubGenre(raw?: string): SubGenreLabel {
   return exact ?? 'Other';
 }
 
+/**
+ * 4-stage AI priority queue so daily Gemini quota is never wasted on 0-install or cash-app noise:
+ * 1) Hard eligibility filter (drop Noise/Cash-App and Low Signal)
+ * 2) Cross-platform deduplication by normalized title (prefer store with richer ratings_count)
+ * 3) Quota-bucketed selection: Hot Signal (5), Hybrid-Casual Hit (3), Soft-Launch Watch (2), Watchlist (2)
+ * 4) Overflow backfill in strict tier order up to `limit`
+ */
 export function selectPriorityGames(
   metrics: AnalyzedAppMetric[],
   limit = 12,
 ): AnalyzedAppMetric[] {
-  const seen = new Set<string>();
-  const selected: AnalyzedAppMetric[] = [];
+  const cleanRaw = metrics.filter((m) => !isFilteredSpamOrUtility(m));
+  const deduped = deduplicateByStoreApp(cleanRaw);
+  const cpMatches = matchCrossPlatform(deduped);
+  const cpKeys = new Set<string>();
+  for (const match of cpMatches) {
+    cpKeys.add(`${match.google_play.store}::${match.google_play.app_id}`);
+    cpKeys.add(`${match.app_store.store}::${match.app_store.app_id}`);
+  }
 
-  const addIfUnique = (item: AnalyzedAppMetric) => {
-    if (selected.length >= limit) return;
-    const key = `${item.store}::${item.app_id}`;
-    if (seen.has(key)) return;
-    seen.add(key);
-    selected.push(item);
-  };
+  for (const m of deduped) {
+    const isCp = cpKeys.has(`${m.store}::${m.app_id}`);
+    m.is_cross_platform = isCp;
+    m.monetization_tier = classifyMonetizationTier(m);
+    const sig = classifySignalTier(m, isCp);
+    m.signal_tier = sig.tier;
+    m.signal_reason = sig.reason;
+  }
 
-  // 1. Priority: New games <= 7 days sorted by daily downloads / rising score
-  const sortByGrowth = (a: AnalyzedAppMetric, b: AnalyzedAppMetric) => {
+  // Stage 1: Drop Noise/Cash-App and Low Signal
+  const eligible = deduped.filter(
+    (m) => m.signal_tier !== '⚠️ Noise/Cash-App' && m.signal_tier !== '➖ Low Signal',
+  );
+
+  // Stage 2: Cross-platform dedupe by normalized title (keep store with richer review sample)
+  const byTitle = new Map<string, AnalyzedAppMetric>();
+  for (const m of eligible) {
+    const key = normalizeTitle(m.title) || `${m.store}::${m.app_id}`;
+    const existing = byTitle.get(key);
+    if (!existing) {
+      byTitle.set(key, m);
+      continue;
+    }
+    const curRatings = m.ratings_count ?? 0;
+    const prevRatings = existing.ratings_count ?? 0;
+    if (curRatings > prevRatings || (curRatings === prevRatings && m.rising_score > existing.rising_score)) {
+      byTitle.set(key, m);
+    }
+  }
+  const uniqueGames = Array.from(byTitle.values());
+
+  const sortStandard = (a: AnalyzedAppMetric, b: AnalyzedAppMetric) => {
+    if (Boolean(b.is_cross_platform) !== Boolean(a.is_cross_platform)) {
+      return b.is_cross_platform ? 1 : -1;
+    }
+    if (b.rising_score !== a.rising_score) return b.rising_score - a.rising_score;
     const dlDiff = (b.daily_downloads ?? 0) - (a.daily_downloads ?? 0);
     if (dlDiff !== 0) return dlDiff;
-    return b.rising_score - a.rising_score;
+    return (b.ratings_count ?? 0) - (a.ratings_count ?? 0);
   };
 
-  const new7d = metrics
-    .filter((m) => m.days_since_release != null && m.days_since_release <= NEW_GAME_7D)
-    .sort(sortByGrowth);
-  for (const m of new7d) addIfUnique(m);
+  const sortHybrid = (a: AnalyzedAppMetric, b: AnalyzedAppMetric) => {
+    const gA = a.top_grossing_rank ?? 9999;
+    const gB = b.top_grossing_rank ?? 9999;
+    if (gA !== gB) return gA - gB;
+    return sortStandard(a, b);
+  };
 
-  // 2. Priority: New games <= 30 days sorted by daily downloads / rising score
-  const new30d = metrics
-    .filter((m) => m.days_since_release != null && m.days_since_release <= NEW_GAME_30D)
-    .sort(sortByGrowth);
-  for (const m of new30d) addIfUnique(m);
+  // Stage 3: Quota buckets
+  const buckets = {
+    hot: uniqueGames.filter((m) => m.signal_tier === '🔥 Hot Signal').sort(sortStandard),
+    hybrid: uniqueGames.filter((m) => m.signal_tier === '💎 Hybrid-Casual Hit').sort(sortHybrid),
+    soft: uniqueGames.filter((m) => m.signal_tier === '🧪 Soft-Launch Watch').sort(sortStandard),
+    watch: uniqueGames.filter((m) => m.signal_tier === '👀 Watchlist').sort(sortStandard),
+  };
 
-  // 3. Fill remaining slots with Top Breakout games across both stores
+  const selected: AnalyzedAppMetric[] = [];
+  const used = new Set<string>();
+  const takeFrom = (list: AnalyzedAppMetric[], maxCount: number) => {
+    let taken = 0;
+    for (const item of list) {
+      if (selected.length >= limit || taken >= maxCount) break;
+      const key = `${item.store}::${item.app_id}`;
+      if (used.has(key)) continue;
+      used.add(key);
+      selected.push(item);
+      taken++;
+    }
+  };
+
+  takeFrom(buckets.hot, 5);
+  takeFrom(buckets.hybrid, 3);
+  takeFrom(buckets.soft, 2);
+  takeFrom(buckets.watch, 2);
+
+  // Stage 4: Overflow backfill in strict tier priority
   if (selected.length < limit) {
-    const breakout = [...metrics].sort((a, b) => b.rising_score - a.rising_score);
-    for (const m of breakout) addIfUnique(m);
+    takeFrom(buckets.hot, limit);
+    takeFrom(buckets.hybrid, limit);
+    takeFrom(buckets.soft, limit);
+    takeFrom(buckets.watch, limit);
   }
 
   return selected;
@@ -104,29 +178,49 @@ function buildAnalysisPrompt(
           .join('\n')
       : '(Chưa có review tiếng Anh mẫu cho game này — hãy phân tích dựa trên tên game và mô tả cửa hàng.)';
 
+  const markets = (game.active_countries?.length ? game.active_countries : [game.country])
+    .map((c) => c.toUpperCase())
+    .join(', ');
+  const grossingEff =
+    game.top_free_rank && game.top_grossing_rank
+      ? (game.top_free_rank / game.top_grossing_rank).toFixed(2)
+      : 'N/A';
+
   return `Bạn là Chuyên gia Phân tích Thị trường & Product Manager game Puzzle Mobile.
 Hãy phân loại sub-genre và phân tích đánh giá người chơi cho đối thủ dưới đây bằng **tiếng Việt** ngắn gọn, sắc bén, thực tế.
 
 THÔNG TIN GAME:
 - Tên game: ${game.title}
-- Store: ${game.store === 'google_play' ? 'Google Play' : 'Apple App Store'} (${game.country.toUpperCase()})
+- Store: ${game.store === 'google_play' ? 'Google Play' : 'Apple App Store'} (${markets})
 - Developer: ${game.developer}
-- Tuổi game: ${game.days_since_release ?? 'Không rõ'} ngày | Best Rank: ${game.best_rank ?? 'Chưa vào Top 200'} | Điểm: ${game.score ?? 'N/A'}
+- Tuổi game: ${game.days_since_release ?? 'Không rõ'} ngày | Điểm: ${game.score ?? 'N/A'}
+- Rank: Top Free #${game.top_free_rank ?? 'N/A'} | Top Grossing #${game.top_grossing_rank ?? 'N/A'} (Grossing Efficiency: ${grossingEff})
+- Tốc độ tăng trưởng: ~${game.daily_downloads ?? 'N/A'} dl/ngày | +${game.daily_ratings_delta} ratings/ngày | Rising Score: ${game.rising_score}
+- Phân loại sơ bộ (Store signals): ${game.monetization_tier ?? 'Unknown'} | Signal Tier: ${game.signal_tier ?? 'N/A'}
 - Mô tả cửa hàng (rút gọn): ${description || 'Không có mô tả'}
 
 MẪU REVIEW NGƯỜI CHƠI (${reviews.length} review, ưu tiên 1-3★ để soi điểm yếu và 4-5★ để soi điểm hút):
 ${reviewLines}
 
+QUY TẮC PHÂN LOẠI NHANH (2026):
+- Game xiên nướng/khay đồ ăn/cà phê xếp đơn (Sizzle Jam, Tap Grill, Coffee Pack) -> "Skewer / Food Sort".
+- Game rút mũi tên/tap khối bay theo hướng (Arrow Out, Tap Away) -> "Arrow / Tap Away".
+- Game gỡ dây/xoay vòng/gỡ nút (Rope Sort, Rotate Rings, Cat Tangle) -> "Rope / Ring Untangle".
+- Game dọn phòng/sắp xếp ASMR (Tidy Room, Messy Room) -> "Tidy / ASMR Organize".
+- Game cát chảy/quét cát vật lý (Sand Tap, Sand Sweep) -> "Sand / Physics Clear".
+- Game xếp chữ/ghép từ (Word Spot, Hexa Word) -> "Word / Trivia".
+
 YÊU CẦU ĐẦU RA JSON:
 1. "sub_genre": chọn ĐÚNG 1 nhãn trong danh sách: ${JSON.stringify(SUB_GENRE_LABELS)}.
-2. "core_mechanic": 1 câu ngắn gọn mô tả vòng lặp gameplay chính.
-3. "top_praise": mảng tối đa 3 điểm người chơi khen nhiều nhất (hook, cảm giác chơi, đồ họa).
-4. "pain_points": object 4 trường ngắn gọn tiếng Việt kèm mức độ/tỷ lệ ước lượng từ mẫu review:
-   - "ads_monetization": phàn nàn về quảng cáo ép xem, banner, IAP
-   - "difficulty_paywall": phàn nàn độ khó tăng đột ngột, ép mua booster/coins
-   - "bugs_performance": crash, lag, nóng máy, mất tiến độ
-   - "gameplay_ux": điều khiển khó, thiếu tính năng, UX gây ức chế
-5. "opportunity": 1 đề xuất sản phẩm/tính năng cụ thể để team làm game mới vượt mặt đối thủ này.`;
+2. "core_mechanic": 1-2 câu theo cấu trúc "[Hành động chính] + [Điều kiện thua/ràng buộc: khay đầy, giới hạn lượt, timer...] + [Twist khác biệt so với game cùng thể loại]".
+3. "top_praise": mảng tối đa 3 điểm hút rõ ràng nhất, nêu yếu tố cảm giác/hook (ASMR/tactile, visual dễ đọc, nhịp độ thư giãn hay căng thẳng, chiều sâu giải đố).
+4. "pain_points": object 4 trường ngắn gọn tiếng Việt, BẮT BUỘC ghi tỷ lệ mẫu review nhắc tới nếu có (vd: "6/15 review"):
+   - "ads_monetization": chỉ rõ LOẠI & TẦN SUẤT quảng cáo gây ức chế (interstitial cắt ngang, banner che nút, RV lỗi không trả thưởng, mua Remove Ads vẫn bị hiện ad). Nếu có dấu hiệu app kiếm tiền/cash-out lừa đảo, ghi rõ "SCAM CASH-OUT".
+   - "difficulty_paywall": tách rõ lỗi thiết kế (RNG bế tắc/deadlock, timer gắt) với điểm gãy kinh tế/paywall (mốc level tắc, thiếu faucet coin/booster miễn phí, giá revive đắt, không có đường xem RV vượt màn).
+   - "bugs_performance": crash, lag, nóng máy, mất tiến độ, treo màn.
+   - "gameplay_ux": hitbox/bấm nhầm, màu khó phân biệt, luật chặn khó hiểu, thiếu nút Undo/Hint.
+5. "opportunity": CẤM viết chung chung kiểu "giảm quảng cáo", "cân bằng độ khó", "sửa bug". BẮT BUỘC viết đúng cấu trúc 3 phần:
+   "[Điểm gãy thiết kế/kinh tế của đối thủ] -> [Đòn bẩy cụ thể: sửa cơ chế nào / đặt RV ở đâu / gói IAP & sink booster nào] -> [Tác động kỳ vọng lên Retention hoặc LTV]".`;
 }
 
 export async function runAiMarketAnalysis(

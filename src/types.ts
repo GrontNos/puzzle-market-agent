@@ -76,6 +76,12 @@ export interface AnalyzedAppMetric {
   rising_score: number;
   is_estimated_baseline: boolean;
   days_gap: number;
+  active_countries?: string[];
+  is_cross_platform?: boolean;
+  is_soft_launch_suspect?: boolean;
+  monetization_tier?: MonetizationTier;
+  signal_tier?: SignalTier;
+  signal_reason?: string;
 }
 
 export interface CrossPlatformMatch {
@@ -104,6 +110,8 @@ export interface ReportSummary {
   top_new_30d_ios: AnalyzedAppMetric[];
   top_breakout: AnalyzedAppMetric[];
   cross_platform_matches: CrossPlatformMatch[];
+  filtered_spam_count?: number;
+  raw_snapshots_analyzed?: number;
 }
 
 export interface ScrapeResult {
@@ -126,18 +134,39 @@ export interface ScrapeResult {
 export const SUB_GENRE_LABELS = [
   'Screw / Pin',
   'Color / Hexa Sort',
+  'Skewer / Food Sort',
   'Block / Wood',
   'Bus / Traffic Jam',
   'Tile / Triple Match',
   'Match-3 / Blast',
   'Thread / Knit / Wool',
+  'Arrow / Tap Away',
+  'Rope / Ring Untangle',
+  'Sand / Physics Clear',
+  'Tidy / ASMR Organize',
   'Merge',
   'Solitaire / Card',
+  'Word / Trivia',
   'Hidden Object',
   'Other',
 ] as const;
 
 export type SubGenreLabel = (typeof SUB_GENRE_LABELS)[number];
+
+export type MonetizationTier =
+  | 'HYBRID_CASUAL_PROVEN'
+  | 'HYBRID_CASUAL_EMERGING'
+  | 'PURE_AD_HYPERCASUAL'
+  | 'UNPROVEN_EARLY'
+  | 'NOISE_CASH_REWARD';
+
+export type SignalTier =
+  | '⚠️ Noise/Cash-App'
+  | '💎 Hybrid-Casual Hit'
+  | '🔥 Hot Signal'
+  | '🧪 Soft-Launch Watch'
+  | '👀 Watchlist'
+  | '➖ Low Signal';
 
 export interface NormalizedReview {
   rating: number;

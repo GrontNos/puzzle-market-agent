@@ -80,6 +80,15 @@ function formatStoreName(store: AnalyzedAppMetric['store']): string {
   return store === 'google_play' ? 'Google Play' : 'App Store';
 }
 
+function formatCountries(m: AnalyzedAppMetric): string {
+  const list = m.active_countries?.length ? m.active_countries : [m.country];
+  return list.map((c) => c.toUpperCase()).join(', ');
+}
+
+function formatReleaseNote(m: AnalyzedAppMetric): string {
+  return [m.signal_tier, m.release_flag].filter(Boolean).join(' | ');
+}
+
 function serializeTopNewRow(
   m: AnalyzedAppMetric,
   insightsMap: Map<string, AiInsightRecord>,
@@ -88,7 +97,7 @@ function serializeTopNewRow(
   return {
     Date: m.snapshot_date,
     Store: formatStoreName(m.store),
-    Country: m.country.toUpperCase(),
+    Country: formatCountries(m),
     Title: m.title,
     Developer: m.developer,
     'Sub-Genre': insight?.sub_genre ?? '',
@@ -97,7 +106,7 @@ function serializeTopNewRow(
     'Daily Downloads': m.daily_downloads ?? '',
     Rank: m.best_rank ?? '',
     'Rank Change': m.is_estimated_baseline ? 0 : m.rank_change,
-    'Release Note': m.release_flag,
+    'Release Note': formatReleaseNote(m),
     URL: m.url,
   };
 }
@@ -110,7 +119,7 @@ function serializeTrendingRow(
   return {
     Date: m.snapshot_date,
     Store: formatStoreName(m.store),
-    Country: m.country.toUpperCase(),
+    Country: formatCountries(m),
     Title: m.title,
     'Sub-Genre': insight?.sub_genre ?? '',
     'Release Date': m.effective_release_date ?? m.release_date ?? '',
@@ -119,7 +128,7 @@ function serializeTrendingRow(
     'Ratings Delta': m.daily_ratings_delta,
     Rank: m.best_rank ?? '',
     'Rank Change': m.is_estimated_baseline ? 0 : m.rank_change,
-    'Release Note': m.release_flag,
+    'Release Note': formatReleaseNote(m),
     URL: m.url,
   };
 }

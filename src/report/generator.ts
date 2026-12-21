@@ -32,14 +32,20 @@ function escapeCsv(val: string | number | boolean | null | undefined): string {
   return str;
 }
 
+function formatMarkets(r: AnalyzedAppMetric): string {
+  const list = r.active_countries?.length ? r.active_countries : [r.country];
+  return list.map((c) => c.toUpperCase()).join(', ');
+}
+
 function getSubGenreTag(
   r: AnalyzedAppMetric,
   insightsMap?: Map<string, AiInsightRecord>,
 ): string {
   const insight = insightsMap?.get(`${r.store}::${r.app_id}`);
+  const tierTag = r.signal_tier ? ` ${r.signal_tier}` : '';
   const subTag = insight ? ` \`[${insight.sub_genre}]\`` : '';
   const flagTag = r.release_flag ? ` _(${escapeMd(r.release_flag)})_` : '';
-  return `${subTag}${flagTag}`;
+  return `${tierTag}${subTag}${flagTag}`;
 }
 
 function renderStoreTable(
@@ -63,7 +69,7 @@ function renderStoreTable(
         ? `${fmtNum(r.daily_downloads)} (est)`
         : fmtNum(r.daily_downloads);
       lines.push(
-        `| ${i + 1} | ${r.country.toUpperCase()} | [${escapeMd(r.title)}](${r.url})${getSubGenreTag(r, insightsMap)} | ${escapeMd(r.developer)} | ${r.days_since_release ?? '-'} | ${rankStr} | ${fmtNum(r.real_installs)} | ${dlLabel} | ${fmtFloat(r.daily_ratings_delta, 1)} | ${fmtFloat(r.score, 2)} | **${fmtFloat(r.rising_score, 2)}** |`,
+        `| ${i + 1} | ${formatMarkets(r)} | [${escapeMd(r.title)}](${r.url})${getSubGenreTag(r, insightsMap)} | ${escapeMd(r.developer)} | ${r.days_since_release ?? '-'} | ${rankStr} | ${fmtNum(r.real_installs)} | ${dlLabel} | ${fmtFloat(r.daily_ratings_delta, 1)} | ${fmtFloat(r.score, 2)} | **${fmtFloat(r.rising_score, 2)}** |`,
       );
     });
   } else {
@@ -74,7 +80,7 @@ function renderStoreTable(
     rows.forEach((r, i) => {
       const rankStr = `${r.top_free_rank ?? '-'} / ${r.top_grossing_rank ?? '-'}`;
       lines.push(
-        `| ${i + 1} | ${r.country.toUpperCase()} | [${escapeMd(r.title)}](${r.url})${getSubGenreTag(r, insightsMap)} | ${escapeMd(r.developer)} | ${r.days_since_release ?? '-'} | ${rankStr} | ${fmtNum(r.ratings_count)} | ${fmtFloat(r.daily_ratings_delta, 1)} | ${fmtRankChange(r.rank_change, r.is_estimated_baseline)} | ${fmtFloat(r.score, 2)} | **${fmtFloat(r.rising_score, 2)}** |`,
+        `| ${i + 1} | ${formatMarkets(r)} | [${escapeMd(r.title)}](${r.url})${getSubGenreTag(r, insightsMap)} | ${escapeMd(r.developer)} | ${r.days_since_release ?? '-'} | ${rankStr} | ${fmtNum(r.ratings_count)} | ${fmtFloat(r.daily_ratings_delta, 1)} | ${fmtRankChange(r.rank_change, r.is_estimated_baseline)} | ${fmtFloat(r.score, 2)} | **${fmtFloat(r.rising_score, 2)}** |`,
       );
     });
   }
@@ -92,7 +98,7 @@ export function generateMarkdownReport(
   lines.push('');
   lines.push(`- **Thị trường:** ${summary.countries.map((c) => c.toUpperCase()).join(', ')}`);
   lines.push(
-    `- **Tổng số game phân tích:** ${summary.total_apps_analyzed} (Google Play: ${summary.google_play_count} | App Store: ${summary.app_store_count})`,
+    `- **Tổng số game phân tích (đã gộp trùng thị trường):** ${summary.total_apps_analyzed} (Google Play: ${summary.google_play_count} | App Store: ${summary.app_store_count}${summary.filtered_spam_count ? ` | Đã lọc spam/cash-app: ${summary.filtered_spam_count}` : ''})`,
   );
   lines.push(
     `- **Game mới phát hiện:** <= 7 ngày: **${summary.new_7d_count}** | <= 30 ngày: **${summary.new_30d_count}** | Cross-platform match: **${summary.cross_platform_count}**`,
@@ -155,7 +161,7 @@ export function generateMarkdownReport(
             : fmtNum(r.daily_downloads)
           : 'N/A';
       lines.push(
-        `| ${i + 1} | ${storeName} | ${r.country.toUpperCase()} | [${escapeMd(r.title)}](${r.url})${getSubGenreTag(r, insightsMap)} | ${escapeMd(r.developer)} | ${r.days_since_release ?? '-'} | ${r.best_rank ?? '-'} | ${fmtRankChange(r.rank_change, r.is_estimated_baseline)} | ${dlText} | ${fmtFloat(r.daily_ratings_delta, 1)} | **${fmtFloat(r.rising_score, 2)}** |`,
+        `| ${i + 1} | ${storeName} | ${formatMarkets(r)} | [${escapeMd(r.title)}](${r.url})${getSubGenreTag(r, insightsMap)} | ${escapeMd(r.developer)} | ${r.days_since_release ?? '-'} | ${r.best_rank ?? '-'} | ${fmtRankChange(r.rank_change, r.is_estimated_baseline)} | ${dlText} | ${fmtFloat(r.daily_ratings_delta, 1)} | **${fmtFloat(r.rising_score, 2)}** |`,
       );
     });
     lines.push('');
@@ -256,6 +262,10 @@ export function generateCsvReport(
     'rising_score',
     'is_estimated_baseline',
     'matched_keywords',
+    'active_countries',
+    'is_cross_platform',
+    'monetization_tier',
+    'signal_tier',
     'ai_sub_genre',
     'ai_core_mechanic',
     'ai_opportunity',
@@ -293,6 +303,10 @@ export function generateCsvReport(
         escapeCsv(m.rising_score),
         escapeCsv(m.is_estimated_baseline),
         escapeCsv(m.matched_keywords.join('; ')),
+        escapeCsv((m.active_countries?.length ? m.active_countries : [m.country]).map((c) => c.toUpperCase()).join('; ')),
+        escapeCsv(Boolean(m.is_cross_platform)),
+        escapeCsv(m.monetization_tier ?? ''),
+        escapeCsv(m.signal_tier ?? ''),
         escapeCsv(insight?.sub_genre ?? ''),
         escapeCsv(insight?.core_mechanic ?? ''),
         escapeCsv(insight?.opportunity ?? ''),

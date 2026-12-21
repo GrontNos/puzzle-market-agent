@@ -6,13 +6,14 @@ AI Agent tự động thu thập và phân tích thị trường game **Puzzle**
 
 ## 1. Cấu trúc chính
 
-- `src/config.ts`: Thị trường mặc định (`us`, `vn`, `gb`) & 11 từ khóa Puzzle (`block puzzle`, `screw puzzle`, `color sort`, `hexa sort`, `bus jam`, `tile match`, `match 3`, `merge puzzle`, `wool sort`, `thread puzzle`, `solitaire puzzle`).
+- `src/config.ts`: Thị trường mặc định (`us`, `vn`, `gb`), 16 từ khóa Puzzle (gồm các làn sóng 2026: `tidy puzzle`, `arrow puzzle`, `rope puzzle`, `sand puzzle`, `grill sort`, `word puzzle`), ngưỡng lọc nhiễu (`HYGIENE_THRESHOLDS`) và bộ lọc Cash/Reward spam.
 - `src/scrapers/googlePlay.ts`: Top Charts `GAME_PUZZLE` (`TOP_FREE`, `GROSSING`), search theo từ khóa, mở rộng 1 tầng `similar()` cho game `<= 30` ngày, kèm parser HTML fallback (`cheerio`).
 - `src/scrapers/appStore.ts`: Apple RSS (`genre=7012`), iTunes Search API & batch Lookup (`120` ID/request, rate limit chống 429).
 - `src/scrapers/reviews.ts`: Cào tối đa 60 review mới nhất, giữ tỷ lệ cân bằng tối đa 35 review 1–3★ (điểm yếu) + 15 review 4–5★ (điểm hút).
 - `src/db/database.ts`: Lưu SQLite tại `data/market.db` (`apps`, `daily_snapshots`, `ai_insights`).
-- `src/analyzer/metrics.ts`: Tính `days_since_release`, `daily_downloads`, `daily_ratings_delta`, `rank_change`, `rising_score` và đối chiếu chéo Android/iOS.
-- `src/ai/analyzer.ts`: Dùng `@google/genai` (`gemini-3.5-flash-lite`) phân loại `sub_genre`, `core_mechanic`, `top_praise`, `pain_points` và `opportunity` cho Top 12 game ưu tiên (cache 3 ngày).
+- `src/analyzer/signals.ts` & `src/analyzer/metrics.ts`: Lọc spam/cash-app, gộp trùng đa thị trường `(store, app_id)`, phân tầng `MonetizationTier` & `SignalTier`, tính `rising_score` cân bằng GP/iOS (có Grossing & Cross-platform bonus) và đối chiếu chéo Android/iOS.
+- `src/ai/analyzer.ts`: Dùng `@google/genai` (`gemini-3.5-flash-lite`) phân loại 17 `SUB_GENRE_LABELS` 2026, `core_mechanic`, `top_praise`, `pain_points` và `opportunity` (3-part actionable wedge) cho Top 12 game ưu tiên theo quota `SignalTier` (cache 3 ngày).
+- `docs/MARKET_RESEARCH_GUIDELINE.md`: Guideline chuẩn cho SOP đọc báo cáo 10 phút/ngày, đánh giá Core Loop 0–10 điểm, phân tầng Monetization và quy tắc Go/No-Go.
 - `src/report/generator.ts`: Xuất `reports/YYYY-MM-DD.md` (5 bảng) và `reports/YYYY-MM-DD.csv`.
 - `src/notifiers/`: Gửi Telegram HTML + file CSV (`telegram.ts`) và đẩy JSON sang Google Sheets (`googleSheets.ts` + [`scripts/google-sheets-webhook.gs`](scripts/google-sheets-webhook.gs)).
 
