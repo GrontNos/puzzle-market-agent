@@ -133,6 +133,15 @@ export class MarketDatabase {
     if (!colNames.has('release_date_source')) {
       this.db.exec('ALTER TABLE apps ADD COLUMN release_date_source TEXT');
     }
+
+    // Repair rows previously polluted by fabricating effective_release_date from first_seen_at when store release_date is missing
+    this.db.exec(`
+      UPDATE apps
+      SET effective_release_date = NULL,
+          release_date_source = NULL
+      WHERE release_date IS NULL
+        AND release_date_source = 'first_seen'
+    `);
   }
 
   upsertApp(app: AppRecord): void {
@@ -171,10 +180,19 @@ export class MarketDatabase {
     const iconUrl = app.icon_url ?? existing?.icon_url ?? null;
     const bundleId = app.bundle_id ?? existing?.bundle_id ?? null;
 
-    // Keep the earliest known date among store release, incoming effective date, existing effective date, and first_seen_at
+    // Keep the earliest known date among store release, incoming effective date, and existing effective date.
+    // first_seen_at is only an upper bound and must NEVER fabricate a release date when store release_date is null.
     const firstSeenIso = (existing?.first_seen_at ?? app.first_seen_at ?? now).slice(0, 10);
-    let effectiveDate = existing?.effective_release_date ?? releaseDate;
-    let effectiveSource = existing?.release_date_source ?? (releaseDate ? 'store' : null);
+    const validExistingEffective =
+      existing?.release_date_source === 'first_seen' && !releaseDate
+        ? null
+        : (existing?.effective_release_date ?? null);
+    let effectiveDate = validExistingEffective ?? releaseDate;
+    let effectiveSource = validExistingEffective
+      ? (existing?.release_date_source ?? 'store')
+      : releaseDate
+        ? 'store'
+        : null;
 
     if (releaseDate && (!effectiveDate || releaseDate < effectiveDate)) {
       effectiveDate = releaseDate;
@@ -184,7 +202,7 @@ export class MarketDatabase {
       effectiveDate = app.effective_release_date;
       effectiveSource = app.release_date_source ?? 'store';
     }
-    if (firstSeenIso && (!effectiveDate || firstSeenIso < effectiveDate)) {
+    if (effectiveDate && firstSeenIso && firstSeenIso < effectiveDate) {
       effectiveDate = firstSeenIso;
       effectiveSource = 'first_seen';
     }
@@ -241,6 +259,7 @@ export class MarketDatabase {
     if (!existing) return false;
 
     const currentBest = existing.effective_release_date ?? existing.release_date;
+    if (source === 'first_seen' && !currentBest) return false;
     if (currentBest && effectiveDate >= currentBest) return false;
 
     this.db

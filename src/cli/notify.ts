@@ -10,12 +10,14 @@ export interface NotifyCliOptions {
   snapshotDate?: string;
   countries?: string[];
   dryRun: boolean;
+  sheetsOnly?: boolean;
 }
 
 export function parseNotifyArgs(argv: string[]): NotifyCliOptions {
   let snapshotDate: string | undefined;
   let countries: string[] | undefined;
   let dryRun = false;
+  let sheetsOnly = false;
 
   for (const arg of argv) {
     if (arg.startsWith('--date=')) {
@@ -28,10 +30,12 @@ export function parseNotifyArgs(argv: string[]): NotifyCliOptions {
         .filter(Boolean);
     } else if (arg === '--dry-run') {
       dryRun = true;
+    } else if (arg === '--sheets-only') {
+      sheetsOnly = true;
     }
   }
 
-  return { snapshotDate, countries, dryRun };
+  return { snapshotDate, countries, dryRun, sheetsOnly };
 }
 
 export async function runNotifyCli(options: NotifyCliOptions): Promise<void> {
@@ -52,20 +56,22 @@ export async function runNotifyCli(options: NotifyCliOptions): Promise<void> {
     const insightsMap = db.getLatestAiInsightsMap();
     const csvPath = path.join(REPORTS_DIR, `${targetDate}.csv`);
 
-    try {
-      const tgRes = await sendTelegramReport({
-        summary,
-        insightsMap,
-        csvPath,
-        dryRun: options.dryRun,
-      });
-      if (options.dryRun) {
-        console.log('\n--- TELEGRAM HTML PREVIEW ---');
-        console.log(tgRes.previewHtml);
-        console.log('--- END TELEGRAM PREVIEW ---\n');
+    if (!options.sheetsOnly) {
+      try {
+        const tgRes = await sendTelegramReport({
+          summary,
+          insightsMap,
+          csvPath,
+          dryRun: options.dryRun,
+        });
+        if (options.dryRun) {
+          console.log('\n--- TELEGRAM HTML PREVIEW ---');
+          console.log(tgRes.previewHtml);
+          console.log('--- END TELEGRAM PREVIEW ---\n');
+        }
+      } catch (err) {
+        console.error('[Notify][Telegram] Failed:', err);
       }
-    } catch (err) {
-      console.error('[Notify][Telegram] Failed:', err);
     }
 
     try {

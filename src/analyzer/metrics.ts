@@ -160,8 +160,14 @@ export function analyzeSnapshotDate(
 
     const prev = prevSnapsMap.get(`${snap.store}::${snap.country}::${snap.app_id}`);
 
-    let effectiveReleaseDate = app.effective_release_date ?? app.release_date;
-    let releaseDateSource = app.release_date_source ?? (app.release_date ? 'store' : 'unknown');
+    const hasFabricatedFirstSeen =
+      !app.release_date && app.release_date_source === 'first_seen';
+    let effectiveReleaseDate = hasFabricatedFirstSeen
+      ? null
+      : (app.effective_release_date ?? app.release_date);
+    let releaseDateSource = hasFabricatedFirstSeen
+      ? 'unknown'
+      : (app.release_date_source ?? (app.release_date ? 'store' : 'unknown'));
 
     if (snap.store === 'google_play') {
       const gpNormTitle = normalizeTitle(app.title);

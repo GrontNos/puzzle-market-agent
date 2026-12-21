@@ -109,9 +109,9 @@ export async function enrichRecentGooglePlayReleases(
     if (app.store !== 'google_play') continue;
     const baseDate = app.effective_release_date ?? app.release_date;
 
-    // Fast local pass (0 network calls): if missing release_date or first_seen_at is earlier, record first_seen
+    // Fast local pass (0 network calls): only use first_seen_at to pull an already-known baseDate earlier
     const firstSeenIso = toIsoDateOnly(app.first_seen_at);
-    if (firstSeenIso && (!baseDate || firstSeenIso < baseDate)) {
+    if (baseDate && firstSeenIso && firstSeenIso < baseDate) {
       if (db.updateEffectiveReleaseDate('google_play', app.app_id, firstSeenIso, 'first_seen')) {
         updatedDatesCount++;
         updates.push({
