@@ -138,6 +138,21 @@ function isVersionAboveInitial(version?: string | null): boolean {
   if (major >= 2) return true;
   if (major === 1 && minor >= 1) return true;
   if (major === 1 && minor === 0 && patch >= 2) return true;
+  if (major === 0 && minor >= 2) return true;
+  if (major === 0 && minor === 1 && patch >= 2) return true;
+  if (major === 0 && minor === 0 && patch >= 3) return true;
+  return false;
+}
+
+function isHeavilyIteratedVersion(version?: string | null): boolean {
+  if (!version) return false;
+  const match = version.trim().match(/^(\d+)(?:\.(\d+))?(?:\.(\d+))?/);
+  if (!match) return false;
+  const major = Number(match[1] ?? 0);
+  const minor = Number(match[2] ?? 0);
+  if (major >= 2) return true;
+  if (major === 1 && minor >= 3) return true;
+  if (major === 0 && minor >= 5) return true;
   return false;
 }
 
@@ -181,7 +196,14 @@ function buildReleaseFlag(params: {
     return `⚠️ Có thể đã test trước (${reasonParts.join(', ')})`;
   }
 
-  if (storeAge <= 14 && aboveInitial && installs >= 5000) {
+  if (storeAge <= 14 && (aboveInitial || installs >= 25000)) {
+    const reasonParts: string[] = [];
+    if (aboveInitial && version) reasonParts.push(`v${version}`);
+    if (installs >= 25000) reasonParts.push(`${installs.toLocaleString('en-US')} installs`);
+    return `⚠️ Soft-launch (${reasonParts.join(', ')})`;
+  }
+
+  if (storeAge <= NEW_GAME_30D && isHeavilyIteratedVersion(version)) {
     return `⚠️ Soft-launch (v${version})`;
   }
 
