@@ -36,6 +36,8 @@ namespace PuzzleMarketLauncher
         private AgentAnimState _state = AgentAnimState.Booting;
         private string _actionTitle = "Đang khởi động lõi AI Agent...";
         private string _subBadge = "SYSTEM BOOT";
+        private int _progressPct;
+        private string _elapsedText = "00:00";
 
         // 16x16 pixel cyber-agent sprites
         // Legend:
@@ -273,6 +275,7 @@ namespace PuzzleMarketLauncher
 
         private static readonly int[] StarX = new int[] { 24, 68, 118, 174, 232, 290, 344, 410, 468, 520, 578, 635, 700, 760, 825, 875 };
         private static readonly int[] StarY = new int[] { 14, 28, 12, 34, 18, 26, 10, 32, 16, 22, 12, 29, 15, 24, 11, 30 };
+        private static readonly int[] CityHeights = new int[] { 62, 94, 48, 118, 76, 54, 134, 88, 66, 108, 58, 126, 72, 98, 52, 112, 64, 86 };
 
         public CyberPixelStage()
         {
@@ -283,7 +286,6 @@ namespace PuzzleMarketLauncher
                 ControlStyles.ResizeRedraw,
                 true
             );
-            Height = 136;
             BackColor = Color.FromArgb(7, 13, 31);
 
             _animTimer = new Timer();
@@ -302,6 +304,19 @@ namespace PuzzleMarketLauncher
             if (!string.IsNullOrEmpty(actionTitle)) _actionTitle = actionTitle;
             if (!string.IsNullOrEmpty(subBadge)) _subBadge = subBadge;
             Invalidate();
+        }
+
+        public void SetProgress(int percent, string elapsedText)
+        {
+            int clamped = Math.Max(0, Math.Min(100, percent));
+            bool changed = (_progressPct != clamped);
+            _progressPct = clamped;
+            if (!string.IsNullOrEmpty(elapsedText) && _elapsedText != elapsedText)
+            {
+                _elapsedText = elapsedText;
+                changed = true;
+            }
+            if (changed) Invalidate();
         }
 
         protected override void Dispose(bool disposing)
@@ -389,7 +404,7 @@ namespace PuzzleMarketLauncher
             Graphics g = e.Graphics;
             int w = Width;
             int h = Height;
-            if (w <= 20 || h <= 20) return;
+            if (w <= 40 || h <= 40) return;
 
             Color accent = GetAccentColor();
             Color secondary = GetSecondaryColor();
@@ -398,7 +413,7 @@ namespace PuzzleMarketLauncher
             using (LinearGradientBrush bgBrush = new LinearGradientBrush(
                 new Rectangle(0, 0, w, h),
                 Color.FromArgb(5, 10, 24),
-                Color.FromArgb(13, 22, 46),
+                Color.FromArgb(14, 24, 52),
                 LinearGradientMode.Vertical))
             {
                 g.FillRectangle(bgBrush, 0, 0, w, h);
@@ -407,62 +422,113 @@ namespace PuzzleMarketLauncher
             // 2. Twinkling pixel stars
             g.SmoothingMode = SmoothingMode.None;
             g.PixelOffsetMode = PixelOffsetMode.Half;
-            for (int i = 0; i < StarX.Length; i++)
+            int horizonY = h - Math.Max(48, h / 5);
+            for (int i = 0; i < StarX.Length * 2; i++)
             {
-                int sx = StarX[i] % Math.Max(40, w - 16);
-                int sy = StarY[i];
+                int baseIdx = i % StarX.Length;
+                int sx = (StarX[baseIdx] + (i >= StarX.Length ? 41 : 0)) % Math.Max(40, w - 16);
+                int sy = (StarY[baseIdx] * Math.Max(1, horizonY - 40) / 42) % Math.Max(24, horizonY - 30);
                 int phase = (_tick + i * 3) % 8;
-                int alpha = phase < 2 ? 220 : (phase < 5 ? 110 : 50);
+                int alpha = phase < 2 ? 230 : (phase < 5 ? 115 : 48);
                 Color starCol = (i % 4 == 0)
                     ? Color.FromArgb(alpha, accent.R, accent.G, accent.B)
                     : Color.FromArgb(alpha, 226, 232, 240);
                 using (SolidBrush sb = new SolidBrush(starCol))
                 {
-                    int size = (phase == 0) ? 3 : 2;
+                    int size = (phase == 0) ? 4 : 2;
                     g.FillRectangle(sb, sx, sy, size, size);
                 }
             }
 
-            // 3. Futuristic scrolling neon perspective floor grid
-            int horizonY = h - 34;
-            using (Pen horizonPen = new Pen(Color.FromArgb(110, accent.R, accent.G, accent.B), 1f))
+            // 3. Distant glowing cyber-moon / sun disc
+            int sunSize = Math.Max(54, Math.Min(110, h / 3));
+            int sunX = Math.Max(260, (w / 2) - (sunSize / 2) - 40);
+            int sunY = Math.Max(18, horizonY - sunSize + 18);
+            using (SolidBrush sunOuter = new SolidBrush(Color.FromArgb(24, secondary.R, secondary.G, secondary.B)))
+            using (SolidBrush sunInner = new SolidBrush(Color.FromArgb(42, accent.R, accent.G, accent.B)))
+            {
+                g.FillRectangle(sunOuter, sunX - 10, sunY - 10, sunSize + 20, sunSize + 20);
+                g.FillRectangle(sunInner, sunX, sunY, sunSize, sunSize);
+            }
+
+            // 4. Futuristic pixel skyline silhouette along horizon
+            int bldgW = Math.Max(36, w / CityHeights.Length + 2);
+            int cityScroll = (_state == AgentAnimState.Stopped) ? 0 : (_tick % bldgW);
+            using (SolidBrush bldgBrush = new SolidBrush(Color.FromArgb(12, 19, 39)))
+            using (Pen bldgEdge = new Pen(Color.FromArgb(35, accent.R, accent.G, accent.B), 1f))
+            {
+                for (int i = -1; i <= CityHeights.Length; i++)
+                {
+                    int ci = (i + CityHeights.Length) % CityHeights.Length;
+                    int bx = i * bldgW - (cityScroll / 3);
+                    int bh = Math.Min(horizonY - 24, (int)(CityHeights[ci] * Math.Max(0.55, Math.Min(1.25, h / 360.0))));
+                    int by = horizonY - bh;
+                    g.FillRectangle(bldgBrush, bx, by, bldgW - 2, bh);
+                    g.DrawLine(bldgEdge, bx, by, bx + bldgW - 2, by);
+
+                    // Twinkling window pixels
+                    for (int wy = by + 10; wy < horizonY - 10; wy += 14)
+                    {
+                        for (int wx = bx + 6; wx < bx + bldgW - 10; wx += 10)
+                        {
+                            if (((wx + wy + ci * 7 + _tick / 4) % 9) == 0)
+                            {
+                                Color winCol = ((ci + wy) % 2 == 0)
+                                    ? Color.FromArgb(130, accent.R, accent.G, accent.B)
+                                    : Color.FromArgb(110, secondary.R, secondary.G, secondary.B);
+                                using (SolidBrush wb = new SolidBrush(winCol))
+                                {
+                                    g.FillRectangle(wb, wx, wy, 4, 4);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 5. Futuristic scrolling neon perspective floor grid
+            using (Pen horizonPen = new Pen(Color.FromArgb(170, accent.R, accent.G, accent.B), 2f))
             {
                 g.DrawLine(horizonPen, 0, horizonY, w, horizonY);
             }
 
-            int gridSpeed = (_state == AgentAnimState.Stopped) ? 0 : 4;
-            int offsetX = (_tick * gridSpeed) % 36;
-            using (Pen gridPen = new Pen(Color.FromArgb(42, accent.R, accent.G, accent.B), 1f))
+            int floorH = Math.Max(30, h - horizonY);
+            int gridSpeed = (_state == AgentAnimState.Stopped) ? 0 : 5;
+            int offsetX = (_tick * gridSpeed) % 44;
+            using (Pen gridPen = new Pen(Color.FromArgb(55, accent.R, accent.G, accent.B), 1f))
             {
-                // Horizontal perspective lines
-                g.DrawLine(gridPen, 0, horizonY + 8, w, horizonY + 8);
-                g.DrawLine(gridPen, 0, horizonY + 19, w, horizonY + 19);
-                g.DrawLine(gridPen, 0, horizonY + 31, w, horizonY + 31);
+                g.DrawLine(gridPen, 0, horizonY + floorH / 5, w, horizonY + floorH / 5);
+                g.DrawLine(gridPen, 0, horizonY + floorH * 2 / 5, w, horizonY + floorH * 2 / 5);
+                g.DrawLine(gridPen, 0, horizonY + floorH * 7 / 10, w, horizonY + floorH * 7 / 10);
 
-                // Vertical moving perspective lines
                 int vpX = w / 2;
-                for (int x = -72; x < w + 72; x += 36)
+                for (int x = -110; x < w + 110; x += 44)
                 {
                     int topX = x - offsetX;
-                    int bottomX = vpX + (int)((topX - vpX) * 1.45);
+                    int bottomX = vpX + (int)((topX - vpX) * 1.65);
                     g.DrawLine(gridPen, topX, horizonY, bottomX, h);
                 }
             }
 
-            // 4. Pixel character & scene props (left-center stage)
-            int hudWidth = Math.Min(295, Math.Max(220, w / 3));
-            int stageRight = w - hudWidth - 18;
-            int pxScale = 4; // 16*4 = 64x64 crisp pixel agent
+            // 6. Dynamically scaled Hero Pixel Character & scene props
+            int hudWidth = Math.Min(305, Math.Max(250, w / 3));
+            int hudHeight = Math.Min(132, Math.Max(104, h - 28));
+            int stageRight = w - hudWidth - 24;
+            int pxScale = Math.Max(4, Math.Min(8, (h - 70) / 34));
+            int propScale = Math.Max(3, pxScale - 1);
+            int agentSize = 16 * pxScale;
             int bobY = (_state == AgentAnimState.Stopped)
                 ? 0
-                : (int)Math.Round(Math.Sin(_tick * 0.65) * 3.0);
-            int agentX = 38;
-            int agentY = horizonY - (16 * pxScale) + 2 + bobY;
+                : (int)Math.Round(Math.Sin(_tick * 0.65) * (pxScale * 0.9));
+            int agentX = Math.Max(44, Math.Min(90, w / 12));
+            int agentY = horizonY - agentSize + 4 + bobY;
 
-            // Ground shadow glow
-            using (SolidBrush glowBrush = new SolidBrush(Color.FromArgb(65, accent.R, accent.G, accent.B)))
+            // Ground shadow neon glow
+            using (SolidBrush glowOuter = new SolidBrush(Color.FromArgb(40, accent.R, accent.G, accent.B)))
+            using (SolidBrush glowInner = new SolidBrush(Color.FromArgb(95, accent.R, accent.G, accent.B)))
             {
-                g.FillRectangle(glowBrush, agentX + 6, horizonY + 2, 52, 6);
+                g.FillRectangle(glowOuter, agentX - 6, horizonY + 3, agentSize + 12, 12);
+                g.FillRectangle(glowInner, agentX + 8, horizonY + 5, agentSize - 16, 6);
             }
 
             Dictionary<char, Color> pal = BuildAgentPalette(accent, secondary);
@@ -470,20 +536,20 @@ namespace PuzzleMarketLauncher
             DrawSprite(g, frame, agentX, agentY, pxScale, pal);
 
             // Scene-specific animated futuristic pixel props
-            DrawSceneProps(g, agentX, agentY, horizonY, stageRight, pxScale, accent, secondary, pal);
+            DrawSceneProps(g, agentX, agentY, horizonY, stageRight, pxScale, propScale, accent, secondary, pal);
 
-            // 5. Error glitch scan bars
+            // 7. Error glitch scan bars
             if (_state == AgentAnimState.Error && (_tick % 3 == 0))
             {
-                using (SolidBrush glitchBrush = new SolidBrush(Color.FromArgb(70, 239, 68, 68)))
+                using (SolidBrush glitchBrush = new SolidBrush(Color.FromArgb(75, 239, 68, 68)))
                 {
-                    int gy = (_tick * 29) % Math.Max(20, h - 10);
-                    g.FillRectangle(glitchBrush, 0, gy, w, 4);
+                    int gy = (_tick * 37) % Math.Max(20, h - 10);
+                    g.FillRectangle(glitchBrush, 0, gy, w, 6);
                 }
             }
 
-            // 6. Subtle retro CRT scanlines
-            using (SolidBrush scanBrush = new SolidBrush(Color.FromArgb(18, 0, 0, 0)))
+            // 8. Subtle retro CRT scanlines
+            using (SolidBrush scanBrush = new SolidBrush(Color.FromArgb(16, 0, 0, 0)))
             {
                 for (int y = 0; y < h; y += 3)
                 {
@@ -491,11 +557,11 @@ namespace PuzzleMarketLauncher
                 }
             }
 
-            // 7. Right-side Futuristic HUD Card
-            DrawHudPanel(g, w - hudWidth - 12, 12, hudWidth, h - 24, accent, secondary);
+            // 9. Compact Top-Right Futuristic HUD Card (always shows %, timer, state)
+            DrawHudPanel(g, w - hudWidth - 14, 14, hudWidth, hudHeight, accent, secondary);
 
-            // 8. Outer neon frame + corner brackets
-            using (Pen borderPen = new Pen(Color.FromArgb(140, accent.R, accent.G, accent.B), 1f))
+            // 10. Outer neon frame + corner brackets
+            using (Pen borderPen = new Pen(Color.FromArgb(150, accent.R, accent.G, accent.B), 1f))
             {
                 g.DrawRectangle(borderPen, 0, 0, w - 1, h - 1);
             }
@@ -532,249 +598,251 @@ namespace PuzzleMarketLauncher
             int horizonY,
             int stageRight,
             int pxScale,
+            int propScale,
             Color accent,
             Color secondary,
             Dictionary<char, Color> pal)
         {
-            int sceneStartX = agentX + (16 * pxScale) + 22;
-            int sceneWidth = Math.Max(140, stageRight - sceneStartX);
+            int agentSize = 16 * pxScale;
+            int sceneStartX = agentX + agentSize + 34;
+            int sceneWidth = Math.Max(180, stageRight - sceneStartX + 40);
+            int rightLimit = Width - 36;
 
             if (_state == AgentAnimState.Booting)
             {
-                // Expanding cyber power ring + boot blocks
-                int pulse = (_tick % 6) * 8;
-                using (Pen ringPen = new Pen(Color.FromArgb(Math.Max(30, 180 - pulse * 3), accent.R, accent.G, accent.B), 2f))
+                int pulse = (_tick % 6) * (pxScale * 2);
+                using (Pen ringPen = new Pen(Color.FromArgb(Math.Max(30, 190 - pulse * 2), accent.R, accent.G, accent.B), 2f))
                 {
-                    g.DrawRectangle(ringPen, agentX - pulse / 2, agentY - pulse / 2, 64 + pulse, 64 + pulse);
+                    g.DrawRectangle(ringPen, agentX - pulse / 2, agentY - pulse / 2, agentSize + pulse, agentSize + pulse);
                 }
-                int bars = 8;
+                int bars = 10;
                 int activeBars = (_tick % (bars + 1));
+                int barStep = Math.Max(22, propScale * 5);
                 for (int i = 0; i < bars; i++)
                 {
+                    int bx = sceneStartX + (i * barStep);
+                    if (bx + 18 > rightLimit) break;
                     Color c = (i < activeBars) ? accent : Color.FromArgb(40, 51, 65);
                     using (SolidBrush sb = new SolidBrush(c))
                     {
-                        g.FillRectangle(sb, sceneStartX + (i * 18), horizonY - 22, 12, 14);
+                        g.FillRectangle(sb, bx, horizonY - 34, Math.Max(14, barStep - 8), 22);
                     }
                 }
-                using (Font f = new Font("Consolas", 8.5f, FontStyle.Bold))
+                using (Font f = new Font("Consolas", 11f, FontStyle.Bold))
                 using (SolidBrush tb = new SolidBrush(accent))
                 {
-                    g.DrawString("INIT CORES... OK", f, tb, sceneStartX, horizonY - 42);
+                    g.DrawString("INITIALIZING NEURAL CORES... OK", f, tb, sceneStartX, horizonY - 64);
                 }
             }
             else if (_state == AgentAnimState.CrawlingStore)
             {
-                // Sweeping radar laser beam from visor
-                int sweepOffset = (int)(Math.Sin(_tick * 0.45) * 18);
-                Point visorOrigin = new Point(agentX + 46, agentY + 26);
+                int sweepOffset = (int)(Math.Sin(_tick * 0.45) * (pxScale * 5));
+                Point visorOrigin = new Point(agentX + (int)(agentSize * 0.72), agentY + (int)(agentSize * 0.40));
+                int beamEndX = Math.Min(rightLimit, sceneStartX + sceneWidth + 80);
                 Point[] beamPts = new Point[]
                 {
                     visorOrigin,
-                    new Point(sceneStartX + sceneWidth - 20, horizonY - 78 + sweepOffset),
-                    new Point(sceneStartX + sceneWidth - 20, horizonY - 10 + sweepOffset)
+                    new Point(beamEndX, Math.Max(24, horizonY - agentSize - 30 + sweepOffset)),
+                    new Point(beamEndX, horizonY - 12 + sweepOffset)
                 };
-                using (SolidBrush beamBrush = new SolidBrush(Color.FromArgb(38, accent.R, accent.G, accent.B)))
+                using (SolidBrush beamBrush = new SolidBrush(Color.FromArgb(36, accent.R, accent.G, accent.B)))
                 {
                     g.FillPolygon(beamBrush, beamPts);
                 }
 
-                // Moving store cubes (GP green + iOS cyan)
-                for (int i = 0; i < 3; i++)
+                int travel = Math.Max(260, beamEndX - sceneStartX + 40);
+                for (int i = 0; i < 4; i++)
                 {
-                    int travel = (sceneWidth + 40);
-                    int cubeX = sceneStartX + travel - (((_tick * 10) + (i * 115)) % travel);
-                    int cubeY = horizonY - 62 + ((i % 2) * 26);
+                    int cubeX = sceneStartX + travel - (((_tick * 12) + (i * (travel / 4))) % travel);
+                    int cubeY = horizonY - (propScale * 15) + ((i % 2) * (propScale * 6));
                     Dictionary<char, Color> cubePal = new Dictionary<char, Color>(pal);
                     cubePal['A'] = (i % 2 == 0) ? Color.FromArgb(16, 185, 129) : Color.FromArgb(56, 189, 248);
                     cubePal['V'] = (i % 2 == 0) ? Color.FromArgb(167, 243, 208) : Color.FromArgb(186, 230, 253);
-                    DrawSprite(g, PropStoreCube, cubeX, cubeY, 3, cubePal);
+                    DrawSprite(g, PropStoreCube, cubeX, cubeY, propScale, cubePal);
                 }
 
-                // Tiny flying data packets back to agent
-                for (int p = 0; p < 4; p++)
+                for (int p = 0; p < 6; p++)
                 {
-                    int pktX = sceneStartX + sceneWidth - ((_tick * 18 + p * 55) % Math.Max(60, sceneWidth));
-                    int pktY = agentY + 20 + ((p % 2) * 12);
+                    int pktX = beamEndX - ((_tick * 22 + p * 65) % Math.Max(80, beamEndX - sceneStartX));
+                    int pktY = agentY + (int)(agentSize * 0.35) + ((p % 3) * 14);
                     using (SolidBrush pb = new SolidBrush(secondary))
                     {
-                        g.FillRectangle(pb, pktX, pktY, 6, 3);
+                        g.FillRectangle(pb, pktX, pktY, 10, 4);
                     }
                 }
             }
             else if (_state == AgentAnimState.AnalyzingAi)
             {
-                // Floating holographic AI Neural Core + orbiting nodes
-                int coreX = sceneStartX + Math.Min(120, sceneWidth / 3);
-                int coreY = agentY + 6 + (int)Math.Round(Math.Cos(_tick * 0.5) * 4.0);
-                using (SolidBrush halo = new SolidBrush(Color.FromArgb(55, accent.R, accent.G, accent.B)))
-                {
-                    g.FillRectangle(halo, coreX - 8, coreY - 8, 56, 44);
-                }
-                DrawSprite(g, PropBrainCore, coreX, coreY, 4, pal);
+                int coreScale = Math.Max(5, pxScale);
+                int coreX = sceneStartX + Math.Min(120, sceneWidth / 4);
+                int coreY = agentY + 8 + (int)Math.Round(Math.Cos(_tick * 0.5) * 6.0);
+                int coreW = 10 * coreScale;
+                int coreH = 7 * coreScale;
 
-                // Neural link beam
-                using (Pen linkPen = new Pen(secondary, 2f))
+                using (SolidBrush halo = new SolidBrush(Color.FromArgb(50, accent.R, accent.G, accent.B)))
                 {
-                    int linkY = agentY + 34 + ((_tick % 2 == 0) ? -2 : 2);
-                    g.DrawLine(linkPen, agentX + 58, linkY, coreX - 4, coreY + 14);
+                    g.FillRectangle(halo, coreX - 16, coreY - 16, coreW + 32, coreH + 32);
+                }
+                DrawSprite(g, PropBrainCore, coreX, coreY, coreScale, pal);
+
+                using (Pen linkPen = new Pen(secondary, 3f))
+                {
+                    int linkY = agentY + (agentSize / 2) + ((_tick % 2 == 0) ? -3 : 3);
+                    g.DrawLine(linkPen, agentX + agentSize - 6, linkY, coreX - 8, coreY + coreH / 2);
                 }
 
-                // Orbiting pixel neurons
-                for (int n = 0; n < 4; n++)
+                for (int n = 0; n < 6; n++)
                 {
-                    double ang = (_tick * 0.45) + (n * Math.PI / 2.0);
-                    int nx = coreX + 18 + (int)(Math.Cos(ang) * 34);
-                    int ny = coreY + 12 + (int)(Math.Sin(ang) * 20);
+                    double ang = (_tick * 0.4) + (n * Math.PI / 3.0);
+                    int nx = coreX + coreW / 2 + (int)(Math.Cos(ang) * (coreW * 0.85));
+                    int ny = coreY + coreH / 2 + (int)(Math.Sin(ang) * (coreH * 0.72));
                     using (SolidBrush nb = new SolidBrush(n % 2 == 0 ? accent : secondary))
                     {
-                        g.FillRectangle(nb, nx, ny, 5, 5);
+                        g.FillRectangle(nb, nx, ny, 8, 8);
                     }
                 }
 
-                // Live token bars
-                int barStartX = coreX + 64;
-                if (barStartX + 70 < stageRight)
+                int barStartX = coreX + coreW + 56;
+                if (barStartX + 90 < rightLimit)
                 {
-                    for (int b = 0; b < 5; b++)
+                    for (int b = 0; b < 6; b++)
                     {
-                        int bw = 18 + ((_tick * 7 + b * 19) % 44);
+                        int bw = 28 + ((_tick * 9 + b * 23) % Math.Max(40, Math.Min(110, rightLimit - barStartX - 12)));
                         using (SolidBrush bb = new SolidBrush(b % 2 == 0 ? accent : secondary))
                         {
-                            g.FillRectangle(bb, barStartX, agentY + 10 + b * 10, bw, 5);
+                            g.FillRectangle(bb, barStartX, agentY + 12 + b * 14, bw, 8);
                         }
                     }
                 }
             }
             else if (_state == AgentAnimState.GeneratingReport)
             {
-                // Holo terminal desk + rising pixel bar chart + MD/CSV doc
-                int deskX = sceneStartX - 6;
+                int deskX = sceneStartX - 12;
+                int deskW = propScale * 10;
+                int deskH = propScale * 6;
                 using (SolidBrush deskBrush = new SolidBrush(Color.FromArgb(30, 41, 59)))
-                using (Pen deskPen = new Pen(accent, 1f))
+                using (Pen deskPen = new Pen(accent, 2f))
                 {
-                    g.FillRectangle(deskBrush, deskX, horizonY - 24, 34, 24);
-                    g.DrawRectangle(deskPen, deskX, horizonY - 24, 34, 24);
+                    g.FillRectangle(deskBrush, deskX, horizonY - deskH, deskW, deskH);
+                    g.DrawRectangle(deskPen, deskX, horizonY - deskH, deskW, deskH);
                 }
 
-                int docX = sceneStartX + 46;
-                DrawSprite(g, PropDoc, docX, horizonY - 46, 4, pal);
+                int docX = deskX + deskW + 30;
+                int docScale = Math.Max(5, propScale + 1);
+                DrawSprite(g, PropDoc, docX, horizonY - (9 * docScale) - 8, docScale, pal);
 
-                // Animated growing pixel bar chart
-                int chartX = docX + 52;
-                if (chartX + 90 < stageRight)
+                int chartX = docX + (8 * docScale) + 38;
+                if (chartX + 120 < rightLimit)
                 {
-                    for (int c = 0; c < 5; c++)
+                    for (int c = 0; c < 6; c++)
                     {
-                        int bh = 10 + ((_tick * 5 + c * 11) % 36);
+                        int maxBarH = Math.Min(120, Math.Max(50, horizonY - 160));
+                        int bh = 18 + ((_tick * 7 + c * 17) % maxBarH);
                         Color barCol = (c % 2 == 0) ? accent : secondary;
                         using (SolidBrush bb = new SolidBrush(barCol))
                         {
-                            g.FillRectangle(bb, chartX + c * 16, horizonY - bh - 4, 10, bh);
+                            g.FillRectangle(bb, chartX + c * 24, horizonY - bh - 6, 16, bh);
                         }
                     }
                 }
             }
             else if (_state == AgentAnimState.SendingNotify)
             {
-                // Floating pixel satellite on right + ascending signal waves & packets
-                int satX = Math.Min(stageRight - 58, sceneStartX + sceneWidth - 62);
-                int satY = 18 + (int)Math.Round(Math.Sin(_tick * 0.4) * 3.0);
-                DrawSprite(g, PropSatellite, satX, satY, 4, pal);
+                int satScale = Math.Max(5, propScale + 1);
+                int satX = Math.Min(rightLimit - (10 * satScale) - 10, stageRight - 10);
+                int satY = Math.Max(148, horizonY - (7 * satScale) - 120) + (int)Math.Round(Math.Sin(_tick * 0.4) * 6.0);
+                if (satY + (7 * satScale) > horizonY - 10) satY = horizonY - (7 * satScale) - 24;
+                DrawSprite(g, PropSatellite, satX, satY, satScale, pal);
 
-                Point emit = new Point(agentX + 60, agentY + 30);
-                Point recv = new Point(satX + 18, satY + 26);
+                Point emit = new Point(agentX + agentSize - 4, agentY + (int)(agentSize * 0.46));
+                Point recv = new Point(satX + (2 * satScale), satY + (3 * satScale));
 
-                using (Pen beamPen = new Pen(Color.FromArgb(90, accent.R, accent.G, accent.B), 2f))
+                using (Pen beamPen = new Pen(Color.FromArgb(115, accent.R, accent.G, accent.B), 2f))
                 {
                     beamPen.DashStyle = DashStyle.Dot;
                     g.DrawLine(beamPen, emit, recv);
                 }
 
-                // Moving glowing packet squares along uplink path
-                for (int p = 0; p < 3; p++)
+                for (int p = 0; p < 5; p++)
                 {
-                    float t = ((_tick * 0.12f) + (p * 0.33f)) % 1.0f;
+                    float t = ((_tick * 0.09f) + (p * 0.20f)) % 1.0f;
                     int px = (int)(emit.X + (recv.X - emit.X) * t);
                     int py = (int)(emit.Y + (recv.Y - emit.Y) * t);
                     using (SolidBrush pb = new SolidBrush(p % 2 == 0 ? accent : secondary))
                     {
-                        g.FillRectangle(pb, px - 4, py - 4, 8, 8);
+                        g.FillRectangle(pb, px - 6, py - 6, 12, 12);
                     }
                 }
 
-                using (Font f = new Font("Consolas", 8f, FontStyle.Bold))
+                using (Font f = new Font("Consolas", 10.5f, FontStyle.Bold))
                 using (SolidBrush tb = new SolidBrush(secondary))
                 {
-                    g.DrawString("TX >> SHEETS + TG", f, tb, sceneStartX, horizonY - 22);
+                    g.DrawString("TX >> GOOGLE SHEETS + TELEGRAM", f, tb, sceneStartX, horizonY - 32);
                 }
             }
             else if (_state == AgentAnimState.Completed)
             {
-                // Celebratory neon pixel confetti bursts
-                for (int i = 0; i < 12; i++)
+                for (int i = 0; i < 24; i++)
                 {
-                    int cx = sceneStartX + ((i * 29 + _tick * 3) % Math.Max(80, sceneWidth - 20));
-                    int cy = 12 + ((i * 17 + _tick * 6) % Math.Max(40, horizonY - 20));
+                    int cx = 20 + ((i * 47 + _tick * 5) % Math.Max(120, Width - 40));
+                    int cy = 16 + ((i * 29 + _tick * 8) % Math.Max(60, horizonY - 20));
                     Color col = (i % 3 == 0) ? accent : (i % 3 == 1 ? secondary : Color.FromArgb(248, 250, 252));
                     using (SolidBrush cb = new SolidBrush(col))
                     {
-                        g.FillRectangle(cb, cx, cy, 4, 4);
+                        g.FillRectangle(cb, cx, cy, 6, 6);
                     }
                 }
-                using (Font f = new Font("Consolas", 11f, FontStyle.Bold))
+                using (Font f = new Font("Consolas", 16f, FontStyle.Bold))
                 using (SolidBrush tb = new SolidBrush(accent))
                 {
-                    g.DrawString("[ 100% SYNCED ]", f, tb, sceneStartX + 10, agentY + 22);
+                    g.DrawString("[ 100% SYNCED ]", f, tb, sceneStartX + 16, agentY + (agentSize / 3));
                 }
             }
             else if (_state == AgentAnimState.Stopped)
             {
-                // Floating pixel Zzz
-                int drift = (_tick % 8) * 3;
-                using (Font f = new Font("Consolas", 10f, FontStyle.Bold))
+                int drift = (_tick % 8) * 5;
+                using (Font f = new Font("Consolas", 14f, FontStyle.Bold))
                 using (SolidBrush zb = new SolidBrush(accent))
                 {
-                    g.DrawString("z", f, zb, agentX + 66, agentY + 8 - drift / 2);
-                    g.DrawString("Z", f, zb, agentX + 82, agentY - 2 - drift);
+                    g.DrawString("z", f, zb, agentX + agentSize + 8, agentY + 14 - drift / 2);
+                    g.DrawString("Z", f, zb, agentX + agentSize + 30, agentY - 6 - drift);
                 }
-                using (Font f2 = new Font("Consolas", 8.5f, FontStyle.Bold))
+                using (Font f2 = new Font("Consolas", 11f, FontStyle.Bold))
                 using (SolidBrush mb = new SolidBrush(Color.FromArgb(148, 163, 184)))
                 {
-                    g.DrawString("AGENT PAUSED // READY", f2, mb, sceneStartX + 18, horizonY - 34);
+                    g.DrawString("AGENT PAUSED // STANDBY", f2, mb, sceneStartX + 20, horizonY - 46);
                 }
             }
             else if (_state == AgentAnimState.Error)
             {
-                // Flashing alert pixel badge
                 bool flash = (_tick % 2 == 0);
                 using (SolidBrush ab = new SolidBrush(flash ? accent : secondary))
                 {
-                    g.FillRectangle(ab, sceneStartX + 16, agentY + 12, 26, 26);
+                    g.FillRectangle(ab, sceneStartX + 20, agentY + 20, 44, 44);
                 }
-                using (Font f = new Font("Consolas", 14f, FontStyle.Bold))
+                using (Font f = new Font("Consolas", 22f, FontStyle.Bold))
                 using (SolidBrush eb = new SolidBrush(Color.FromArgb(15, 23, 42)))
                 {
-                    g.DrawString("!", f, eb, sceneStartX + 21, agentY + 12);
+                    g.DrawString("!", f, eb, sceneStartX + 29, agentY + 22);
                 }
-                using (Font f2 = new Font("Consolas", 9f, FontStyle.Bold))
+                using (Font f2 = new Font("Consolas", 12f, FontStyle.Bold))
                 using (SolidBrush tb = new SolidBrush(accent))
                 {
-                    g.DrawString("CHECK LOG OUTPUT", f2, tb, sceneStartX + 52, agentY + 19);
+                    g.DrawString("CHECK PROGRESSION LOG", f2, tb, sceneStartX + 78, agentY + 32);
                 }
             }
         }
 
         private void DrawHudPanel(Graphics g, int x, int y, int w, int h, Color accent, Color secondary)
         {
-            using (SolidBrush hudBg = new SolidBrush(Color.FromArgb(205, 11, 18, 38)))
-            using (Pen hudBorder = new Pen(Color.FromArgb(120, accent.R, accent.G, accent.B), 1f))
+            using (SolidBrush hudBg = new SolidBrush(Color.FromArgb(215, 11, 18, 38)))
+            using (Pen hudBorder = new Pen(Color.FromArgb(135, accent.R, accent.G, accent.B), 1f))
             {
                 g.FillRectangle(hudBg, x, y, w, h);
                 g.DrawRectangle(hudBorder, x, y, w, h);
             }
 
-            // Active status dot
+            // Active status dot + state code + elapsed timer
             bool dotOn = (_state == AgentAnimState.Stopped) ? false : (_tick % 3 != 0);
             using (SolidBrush dotBrush = new SolidBrush(dotOn ? accent : Color.FromArgb(71, 85, 105)))
             {
@@ -787,11 +855,49 @@ namespace PuzzleMarketLauncher
                 g.DrawString(GetStateCode(), codeFont, codeBrush, x + 26, y + 9);
             }
 
+            using (Font timerFont = new Font("Consolas", 9f, FontStyle.Bold))
+            using (SolidBrush timerBrush = new SolidBrush(Color.FromArgb(226, 232, 240)))
+            using (StringFormat sfRight = new StringFormat())
+            {
+                sfRight.Alignment = StringAlignment.Far;
+                g.DrawString(_elapsedText, timerFont, timerBrush, new RectangleF(x + w - 70, y + 9, 58, 18), sfRight);
+            }
+
+            // Action title (no mnemonic interpretation of &)
             using (Font titleFont = new Font("Segoe UI", 9.2f, FontStyle.Bold))
             using (SolidBrush titleBrush = new SolidBrush(Color.FromArgb(248, 250, 252)))
+            using (StringFormat sfText = new StringFormat())
             {
+                sfText.HotkeyPrefix = System.Drawing.Text.HotkeyPrefix.None;
                 RectangleF textRect = new RectangleF(x + 12, y + 32, w - 24, 38);
-                g.DrawString(_actionTitle, titleFont, titleBrush, textRect);
+                g.DrawString(_actionTitle, titleFont, titleBrush, textRect, sfText);
+            }
+
+            // Mini neon progress bar inside HUD
+            int barX = x + 12;
+            int barY = y + h - 50;
+            int barW = w - 68;
+            using (SolidBrush barBg = new SolidBrush(Color.FromArgb(30, 41, 59)))
+            {
+                g.FillRectangle(barBg, barX, barY, barW, 10);
+            }
+            if (_progressPct > 0)
+            {
+                int fillW = (int)Math.Round(barW * (_progressPct / 100.0));
+                if (fillW > 2)
+                {
+                    using (SolidBrush fillBrush = new SolidBrush(accent))
+                    {
+                        g.FillRectangle(fillBrush, barX, barY, fillW, 10);
+                    }
+                }
+            }
+            using (Font pctFont = new Font("Consolas", 8.5f, FontStyle.Bold))
+            using (SolidBrush pctBrush = new SolidBrush(Color.FromArgb(248, 250, 252)))
+            using (StringFormat sfRight = new StringFormat())
+            {
+                sfRight.Alignment = StringAlignment.Far;
+                g.DrawString(string.Format("{0}%", _progressPct), pctFont, pctBrush, new RectangleF(x + w - 52, barY - 2, 40, 14), sfRight);
             }
 
             // Sub badge pill
@@ -983,6 +1089,8 @@ namespace PuzzleMarketLauncher
         private readonly string _projectDir;
         private readonly bool _demoMode;
         private readonly CyberPixelStage _pixelStage;
+        private readonly Panel _detailsPanel;
+        private readonly Button _btnToggleDetails;
         private readonly Label _lblStatus;
         private readonly Label _lblStepDetail;
         private readonly Label _lblTimer;
@@ -1016,8 +1124,8 @@ namespace PuzzleMarketLauncher
             Text = demoMode
                 ? "Puzzle Market Agent — Cyber Pixel Animation Demo"
                 : "Puzzle Market Agent — Daily Research";
-            Size = new Size(940, 770);
-            MinimumSize = new Size(780, 640);
+            Size = new Size(920, 600);
+            MinimumSize = new Size(800, 520);
             StartPosition = FormStartPosition.CenterScreen;
             BackColor = BgWindow;
             ForeColor = TextPrimary;
@@ -1032,103 +1140,142 @@ namespace PuzzleMarketLauncher
                 // Ignore if icon cannot be extracted
             }
 
-            // Header panel
+            // Header panel (DPI-safe Dock layout)
             Panel headerPanel = new Panel();
             headerPanel.Dock = DockStyle.Top;
-            headerPanel.Height = 68;
-            headerPanel.Padding = new Padding(20, 12, 20, 8);
+            headerPanel.Height = 62;
+            headerPanel.Padding = new Padding(20, 10, 20, 6);
             headerPanel.BackColor = BgWindow;
+
+            Panel headerLeft = new Panel();
+            headerLeft.Dock = DockStyle.Fill;
+            headerLeft.BackColor = BgWindow;
 
             Label lblTitle = new Label();
             lblTitle.Text = "PUZZLE MARKET AGENT";
             lblTitle.Font = new Font("Segoe UI", 14f, FontStyle.Bold);
             lblTitle.ForeColor = TextPrimary;
-            lblTitle.Location = new Point(20, 10);
+            lblTitle.Location = new Point(0, 0);
             lblTitle.AutoSize = true;
 
             Label lblSubtitle = new Label();
             lblSubtitle.Text = string.Format("Thư mục: {0}", _projectDir);
             lblSubtitle.Font = new Font("Segoe UI", 8.5f);
             lblSubtitle.ForeColor = TextMuted;
-            lblSubtitle.Location = new Point(22, 38);
+            lblSubtitle.Location = new Point(2, 26);
             lblSubtitle.AutoSize = true;
+
+            headerLeft.Controls.Add(lblTitle);
+            headerLeft.Controls.Add(lblSubtitle);
+
+            FlowLayoutPanel headerRight = new FlowLayoutPanel();
+            headerRight.Dock = DockStyle.Right;
+            headerRight.AutoSize = true;
+            headerRight.WrapContents = false;
+            headerRight.FlowDirection = FlowDirection.LeftToRight;
+            headerRight.Padding = new Padding(0, 10, 0, 0);
+            headerRight.BackColor = BgWindow;
 
             Label lblMkt = new Label();
             lblMkt.Text = "Thị trường:";
             lblMkt.ForeColor = TextMuted;
             lblMkt.AutoSize = true;
-            lblMkt.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            lblMkt.Location = new Point(588, 22);
+            lblMkt.Margin = new Padding(0, 5, 8, 0);
 
             _cmbMarkets = new ComboBox();
             _cmbMarkets.DropDownStyle = ComboBoxStyle.DropDownList;
             _cmbMarkets.BackColor = BgCard;
             _cmbMarkets.ForeColor = TextPrimary;
             _cmbMarkets.FlatStyle = FlatStyle.Flat;
-            _cmbMarkets.Width = 225;
-            _cmbMarkets.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            _cmbMarkets.Location = new Point(668, 18);
+            _cmbMarkets.Width = 195;
+            _cmbMarkets.Margin = new Padding(0, 1, 0, 0);
             _cmbMarkets.Items.Add("Mặc định (us,vn,gb)");
             _cmbMarkets.Items.Add("Chỉ US (us)");
             _cmbMarkets.Items.Add("US + VN (us,vn)");
             _cmbMarkets.SelectedIndex = 0;
 
-            headerPanel.Controls.Add(lblTitle);
-            headerPanel.Controls.Add(lblSubtitle);
-            headerPanel.Controls.Add(lblMkt);
-            headerPanel.Controls.Add(_cmbMarkets);
+            headerRight.Controls.Add(lblMkt);
+            headerRight.Controls.Add(_cmbMarkets);
 
-            // Futuristic pixel character animation stage
+            headerPanel.Controls.Add(headerLeft);
+            headerPanel.Controls.Add(headerRight);
+
+            // Hero futuristic pixel character animation stage (fills main window)
             Panel stageWrapper = new Panel();
-            stageWrapper.Dock = DockStyle.Top;
-            stageWrapper.Height = 148;
-            stageWrapper.Padding = new Padding(20, 2, 20, 10);
+            stageWrapper.Dock = DockStyle.Fill;
+            stageWrapper.Padding = new Padding(20, 4, 20, 8);
             stageWrapper.BackColor = BgWindow;
 
             _pixelStage = new CyberPixelStage();
             _pixelStage.Dock = DockStyle.Fill;
             stageWrapper.Controls.Add(_pixelStage);
 
-            // Progress card
+            // Collapsible Progression & Log panel (hidden by default)
+            _detailsPanel = new Panel();
+            _detailsPanel.Dock = DockStyle.Bottom;
+            _detailsPanel.Height = 330;
+            _detailsPanel.Visible = false;
+            _detailsPanel.BackColor = BgWindow;
+
             Panel progressCard = new Panel();
             progressCard.Dock = DockStyle.Top;
-            progressCard.Height = 148;
-            progressCard.Padding = new Padding(20, 4, 20, 12);
+            progressCard.Height = 142;
+            progressCard.Padding = new Padding(20, 4, 20, 10);
             progressCard.BackColor = BgWindow;
 
             Panel cardInner = new Panel();
             cardInner.Dock = DockStyle.Fill;
             cardInner.BackColor = BgCard;
-            cardInner.Padding = new Padding(16, 12, 16, 12);
+            cardInner.Padding = new Padding(16, 10, 16, 10);
             progressCard.Controls.Add(cardInner);
 
-            _lblStatus = new Label();
-            _lblStatus.Text = "Đang khởi động quy trình Daily Market Research...";
-            _lblStatus.Font = new Font("Segoe UI", 10.5f, FontStyle.Bold);
-            _lblStatus.ForeColor = AccentBlue;
-            _lblStatus.Location = new Point(16, 12);
-            _lblStatus.AutoSize = true;
+            Panel statusRow = new Panel();
+            statusRow.Dock = DockStyle.Top;
+            statusRow.Height = 46;
+            statusRow.BackColor = BgCard;
 
             _lblTimer = new Label();
             _lblTimer.Text = "00:00";
             _lblTimer.Font = new Font("Consolas", 11f, FontStyle.Bold);
             _lblTimer.ForeColor = TextPrimary;
-            _lblTimer.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            _lblTimer.Location = new Point(cardInner.Width - 78, 12);
-            _lblTimer.AutoSize = true;
+            _lblTimer.Dock = DockStyle.Right;
+            _lblTimer.Width = 70;
+            _lblTimer.TextAlign = ContentAlignment.TopRight;
+
+            Panel statusLeft = new Panel();
+            statusLeft.Dock = DockStyle.Fill;
+            statusLeft.BackColor = BgCard;
+
+            _lblStatus = new Label();
+            _lblStatus.Text = "Đang khởi động quy trình Daily Market Research...";
+            _lblStatus.Font = new Font("Segoe UI", 10.2f, FontStyle.Bold);
+            _lblStatus.ForeColor = AccentBlue;
+            _lblStatus.UseMnemonic = false;
+            _lblStatus.Location = new Point(0, 0);
+            _lblStatus.AutoSize = true;
 
             _lblStepDetail = new Label();
             _lblStepDetail.Text = "Chuẩn bị chạy: collect -> analyze-ai -> report -> notify";
-            _lblStepDetail.Font = new Font("Segoe UI", 8.8f);
+            _lblStepDetail.Font = new Font("Segoe UI", 8.6f);
             _lblStepDetail.ForeColor = TextMuted;
-            _lblStepDetail.Location = new Point(16, 36);
+            _lblStepDetail.UseMnemonic = false;
+            _lblStepDetail.Location = new Point(0, 23);
             _lblStepDetail.AutoSize = true;
 
+            statusLeft.Controls.Add(_lblStatus);
+            statusLeft.Controls.Add(_lblStepDetail);
+            statusRow.Controls.Add(statusLeft);
+            statusRow.Controls.Add(_lblTimer);
+
             _progressBar = new ModernProgressBar();
-            _progressBar.Location = new Point(16, 60);
-            _progressBar.Width = cardInner.Width - 32;
-            _progressBar.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            _progressBar.Dock = DockStyle.Top;
+            _progressBar.Height = 26;
             _progressBar.Value = 2;
+
+            Panel spacerBar = new Panel();
+            spacerBar.Dock = DockStyle.Top;
+            spacerBar.Height = 8;
+            spacerBar.BackColor = BgCard;
 
             string[] stepTitles = new string[]
             {
@@ -1139,9 +1286,8 @@ namespace PuzzleMarketLauncher
             };
 
             FlowLayoutPanel pillsRow = new FlowLayoutPanel();
-            pillsRow.Location = new Point(14, 94);
-            pillsRow.Size = new Size(cardInner.Width - 28, 30);
-            pillsRow.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            pillsRow.Dock = DockStyle.Top;
+            pillsRow.Height = 30;
             pillsRow.WrapContents = false;
             pillsRow.BackColor = Color.Transparent;
 
@@ -1153,64 +1299,17 @@ namespace PuzzleMarketLauncher
                 pill.ForeColor = TextMuted;
                 pill.BackColor = Color.FromArgb(15, 23, 42);
                 pill.TextAlign = ContentAlignment.MiddleCenter;
-                pill.Size = new Size(192, 26);
+                pill.Size = new Size(188, 26);
                 pill.Margin = new Padding(0, 0, 8, 0);
                 _stepPills[i] = pill;
                 pillsRow.Controls.Add(pill);
             }
 
-            cardInner.Controls.Add(_lblStatus);
-            cardInner.Controls.Add(_lblTimer);
-            cardInner.Controls.Add(_lblStepDetail);
-            cardInner.Controls.Add(_progressBar);
             cardInner.Controls.Add(pillsRow);
+            cardInner.Controls.Add(spacerBar);
+            cardInner.Controls.Add(_progressBar);
+            cardInner.Controls.Add(statusRow);
 
-            // Footer action buttons
-            Panel footerPanel = new Panel();
-            footerPanel.Dock = DockStyle.Bottom;
-            footerPanel.Height = 60;
-            footerPanel.Padding = new Padding(20, 10, 20, 12);
-            footerPanel.BackColor = BgWindow;
-
-            _btnOpenMd = CreateActionButton("Mở báo cáo (.md)", Color.FromArgb(30, 64, 175), 145);
-            _btnOpenMd.Location = new Point(20, 12);
-            _btnOpenMd.Enabled = false;
-            _btnOpenMd.Click += delegate { OpenFileSafe(_latestMdPath); };
-
-            _btnOpenCsv = CreateActionButton("Mở Excel (.csv)", Color.FromArgb(6, 95, 70), 138);
-            _btnOpenCsv.Location = new Point(173, 12);
-            _btnOpenCsv.Enabled = false;
-            _btnOpenCsv.Click += delegate { OpenFileSafe(_latestCsvPath); };
-
-            _btnOpenFolder = CreateActionButton("Thư mục reports", BgCard, 138);
-            _btnOpenFolder.Location = new Point(319, 12);
-            _btnOpenFolder.Click += delegate
-            {
-                string reportsDir = Path.Combine(_projectDir, "reports");
-                if (Directory.Exists(reportsDir))
-                {
-                    Process.Start("explorer.exe", reportsDir);
-                }
-            };
-
-            _btnStop = CreateActionButton("Dừng", Color.FromArgb(153, 27, 27), 90);
-            _btnStop.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            _btnStop.Location = new Point(686, 12);
-            _btnStop.Click += delegate { StopActiveProcess(); };
-
-            _btnRerun = CreateActionButton("Chạy lại", Color.FromArgb(2, 132, 199), 110);
-            _btnRerun.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            _btnRerun.Location = new Point(784, 12);
-            _btnRerun.Enabled = false;
-            _btnRerun.Click += delegate { StartDailyPipeline(); };
-
-            footerPanel.Controls.Add(_btnOpenMd);
-            footerPanel.Controls.Add(_btnOpenCsv);
-            footerPanel.Controls.Add(_btnOpenFolder);
-            footerPanel.Controls.Add(_btnStop);
-            footerPanel.Controls.Add(_btnRerun);
-
-            // Log console panel
             Panel logContainer = new Panel();
             logContainer.Dock = DockStyle.Fill;
             logContainer.Padding = new Padding(20, 0, 20, 4);
@@ -1220,18 +1319,85 @@ namespace PuzzleMarketLauncher
             _txtLog.Dock = DockStyle.Fill;
             _txtLog.BackColor = BgLog;
             _txtLog.ForeColor = Color.FromArgb(226, 232, 240);
-            _txtLog.Font = new Font("Consolas", 9.2f);
+            _txtLog.Font = new Font("Consolas", 9.0f);
             _txtLog.BorderStyle = BorderStyle.FixedSingle;
             _txtLog.ReadOnly = true;
             _txtLog.WordWrap = true;
             _txtLog.DetectUrls = false;
             logContainer.Controls.Add(_txtLog);
 
-            Controls.Add(logContainer);
-            Controls.Add(progressCard);
+            _detailsPanel.Controls.Add(logContainer);
+            _detailsPanel.Controls.Add(progressCard);
+
+            // Footer action buttons (DPI-safe FlowLayoutPanels)
+            Panel footerPanel = new Panel();
+            footerPanel.Dock = DockStyle.Bottom;
+            footerPanel.Height = 58;
+            footerPanel.Padding = new Padding(20, 10, 20, 10);
+            footerPanel.BackColor = BgWindow;
+
+            FlowLayoutPanel footerLeft = new FlowLayoutPanel();
+            footerLeft.Dock = DockStyle.Left;
+            footerLeft.AutoSize = true;
+            footerLeft.WrapContents = false;
+            footerLeft.BackColor = BgWindow;
+
+            _btnToggleDetails = CreateActionButton("Xem tiến độ ▾", Color.FromArgb(79, 70, 229), 132);
+            _btnToggleDetails.Margin = new Padding(0, 0, 8, 0);
+            _btnToggleDetails.Click += delegate { ToggleDetailsPanel(); };
+
+            _btnOpenMd = CreateActionButton("Mở .md", Color.FromArgb(30, 64, 175), 96);
+            _btnOpenMd.Margin = new Padding(0, 0, 8, 0);
+            _btnOpenMd.Enabled = false;
+            _btnOpenMd.Click += delegate { OpenFileSafe(_latestMdPath); };
+
+            _btnOpenCsv = CreateActionButton("Mở .csv", Color.FromArgb(6, 95, 70), 96);
+            _btnOpenCsv.Margin = new Padding(0, 0, 8, 0);
+            _btnOpenCsv.Enabled = false;
+            _btnOpenCsv.Click += delegate { OpenFileSafe(_latestCsvPath); };
+
+            _btnOpenFolder = CreateActionButton("Reports", BgCard, 92);
+            _btnOpenFolder.Margin = new Padding(0, 0, 0, 0);
+            _btnOpenFolder.Click += delegate
+            {
+                string reportsDir = Path.Combine(_projectDir, "reports");
+                if (Directory.Exists(reportsDir))
+                {
+                    Process.Start("explorer.exe", reportsDir);
+                }
+            };
+
+            footerLeft.Controls.Add(_btnToggleDetails);
+            footerLeft.Controls.Add(_btnOpenMd);
+            footerLeft.Controls.Add(_btnOpenCsv);
+            footerLeft.Controls.Add(_btnOpenFolder);
+
+            FlowLayoutPanel footerRight = new FlowLayoutPanel();
+            footerRight.Dock = DockStyle.Right;
+            footerRight.AutoSize = true;
+            footerRight.WrapContents = false;
+            footerRight.BackColor = BgWindow;
+
+            _btnStop = CreateActionButton("Dừng", Color.FromArgb(153, 27, 27), 86);
+            _btnStop.Margin = new Padding(0, 0, 8, 0);
+            _btnStop.Click += delegate { StopActiveProcess(); };
+
+            _btnRerun = CreateActionButton("Chạy lại", Color.FromArgb(2, 132, 199), 106);
+            _btnRerun.Margin = new Padding(0, 0, 0, 0);
+            _btnRerun.Enabled = false;
+            _btnRerun.Click += delegate { StartDailyPipeline(); };
+
+            footerRight.Controls.Add(_btnStop);
+            footerRight.Controls.Add(_btnRerun);
+
+            footerPanel.Controls.Add(footerLeft);
+            footerPanel.Controls.Add(footerRight);
+
+            // Dock z-order: Fill first, then Bottom (inner -> outer), then Top
             Controls.Add(stageWrapper);
-            Controls.Add(headerPanel);
+            Controls.Add(_detailsPanel);
             Controls.Add(footerPanel);
+            Controls.Add(headerPanel);
 
             _elapsedTimer = new Timer();
             _elapsedTimer.Interval = 500;
@@ -1240,7 +1406,9 @@ namespace PuzzleMarketLauncher
                 if (_isRunning)
                 {
                     TimeSpan span = DateTime.Now - _runStartedAt;
-                    _lblTimer.Text = string.Format("{0:00}:{1:00}", (int)span.TotalMinutes, span.Seconds);
+                    string txt = string.Format("{0:00}:{1:00}", (int)span.TotalMinutes, span.Seconds);
+                    _lblTimer.Text = txt;
+                    _pixelStage.SetProgress(_progressBar.Value, txt);
                 }
             };
 
@@ -1273,6 +1441,21 @@ namespace PuzzleMarketLauncher
                 _demoTimer.Dispose();
                 StopActiveProcess();
             };
+        }
+
+        private void ToggleDetailsPanel()
+        {
+            bool show = !_detailsPanel.Visible;
+            _detailsPanel.Visible = show;
+            _btnToggleDetails.Text = show ? "Ẩn tiến độ ▴" : "Xem tiến độ ▾";
+            if (show && Height < 780)
+            {
+                Height = 780;
+            }
+            else if (!show && WindowState == FormWindowState.Normal && Height > 600)
+            {
+                Height = 600;
+            }
         }
 
         private void AdvanceDemoState()
@@ -1314,6 +1497,7 @@ namespace PuzzleMarketLauncher
 
             int i = _demoIndex % states.Length;
             _pixelStage.SetState(states[i], titles[i], badges[i]);
+            _pixelStage.SetProgress(progress[i], "00:00");
             _lblStatus.Text = titles[i];
             _lblStepDetail.Text = string.Format("[DEMO {0}/{1}] {2}", i + 1, states.Length, badges[i]);
             _progressBar.Value = progress[i];
@@ -1423,6 +1607,7 @@ namespace PuzzleMarketLauncher
             _lblStepDetail.Text = string.Format("Khởi chạy: npm run daily -- {0}", countriesArg);
             _lblTimer.Text = "00:00";
             _pixelStage.SetState(AgentAnimState.Booting, "Đang khởi động quy trình Daily Research...", countriesArg.Replace("--countries=", "MARKETS: ").ToUpper());
+            _pixelStage.SetProgress(4, "00:00");
 
             _cmbMarkets.Enabled = false;
             _btnRerun.Enabled = false;
@@ -1614,6 +1799,7 @@ namespace PuzzleMarketLauncher
                 _progressBar.Value = Math.Max(_progressBar.Value, 97);
                 _pixelStage.SetState(AgentAnimState.SendingNotify, "Đang đồng bộ báo cáo lên Cloud...", "SHEETS + TELEGRAM");
             }
+            _pixelStage.SetProgress(_progressBar.Value, _lblTimer.Text);
         }
 
         private static string ExtractMarketTag(string line)
@@ -1663,6 +1849,7 @@ namespace PuzzleMarketLauncher
                     _lblStepDetail.Text = "Kiểm tra chi tiết log phía trên.";
                     _pixelStage.SetState(AgentAnimState.Error, string.Format("Kết thúc với mã lỗi {0}", exitCode), string.Format("EXIT CODE {0}", exitCode));
                 }
+                _pixelStage.SetProgress(_progressBar.Value, _lblTimer.Text);
             });
         }
 
