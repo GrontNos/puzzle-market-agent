@@ -7,6 +7,7 @@ export interface TopNewSheetRow {
   Store: string;
   Country: string;
   Title: string;
+  URL: string;
   Developer: string;
   'Sub-Genre': string;
   'Release Date': string;
@@ -15,7 +16,6 @@ export interface TopNewSheetRow {
   Rank: number | string;
   'Rank Change': number | string;
   'Release Note': string;
-  URL: string;
 }
 
 export interface TrendingSheetRow {
@@ -23,6 +23,7 @@ export interface TrendingSheetRow {
   Store: string;
   Country: string;
   Title: string;
+  URL: string;
   'Sub-Genre': string;
   'Release Date': string;
   'Rising Score': number;
@@ -31,7 +32,6 @@ export interface TrendingSheetRow {
   Rank: number | string;
   'Rank Change': number | string;
   'Release Note': string;
-  URL: string;
 }
 
 export interface AiInsightSheetRow {
@@ -99,6 +99,7 @@ function serializeTopNewRow(
     Store: formatStoreName(m.store),
     Country: formatCountries(m),
     Title: m.title,
+    URL: m.url,
     Developer: m.developer,
     'Sub-Genre': insight?.sub_genre ?? '',
     'Release Date': m.effective_release_date ?? m.release_date ?? '',
@@ -107,7 +108,6 @@ function serializeTopNewRow(
     Rank: m.best_rank ?? '',
     'Rank Change': m.is_estimated_baseline ? 0 : m.rank_change,
     'Release Note': formatReleaseNote(m),
-    URL: m.url,
   };
 }
 
@@ -121,6 +121,7 @@ function serializeTrendingRow(
     Store: formatStoreName(m.store),
     Country: formatCountries(m),
     Title: m.title,
+    URL: m.url,
     'Sub-Genre': insight?.sub_genre ?? '',
     'Release Date': m.effective_release_date ?? m.release_date ?? '',
     'Rising Score': m.rising_score,
@@ -129,7 +130,6 @@ function serializeTrendingRow(
     Rank: m.best_rank ?? '',
     'Rank Change': m.is_estimated_baseline ? 0 : m.rank_change,
     'Release Note': formatReleaseNote(m),
-    URL: m.url,
   };
 }
 

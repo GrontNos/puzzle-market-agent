@@ -43,6 +43,7 @@ var SHEET_HEADERS = {
     'Store',
     'Country',
     'Title',
+    'URL',
     'Developer',
     'Sub-Genre',
     'Release Date',
@@ -51,13 +52,13 @@ var SHEET_HEADERS = {
     'Rank',
     'Rank Change',
     'Release Note',
-    'URL',
   ],
   Trending: [
     'Date',
     'Store',
     'Country',
     'Title',
+    'URL',
     'Sub-Genre',
     'Release Date',
     'Rising Score',
@@ -66,7 +67,6 @@ var SHEET_HEADERS = {
     'Rank',
     'Rank Change',
     'Release Note',
-    'URL',
   ],
   AI_Insights: [
     'Date',
@@ -186,7 +186,7 @@ function doPost(e) {
       bannerBg: '#047857',
       headerBg: '#059669',
       zebraBg: '#ECFDF5',
-      numericCols: [8, 9, 10, 11],
+      numericCols: [9, 10, 11, 12],
     });
 
     // Table 2: Top Game Mới <= 30 Ngày (Royal Blue)
@@ -197,7 +197,7 @@ function doPost(e) {
       bannerBg: '#1D4ED8',
       headerBg: '#2563EB',
       zebraBg: '#EFF6FF',
-      numericCols: [8, 9, 10, 11],
+      numericCols: [9, 10, 11, 12],
     });
 
     // Table 3: Top Game Đang Nổi / Trending (Orange)
@@ -208,7 +208,7 @@ function doPost(e) {
       bannerBg: '#C2410C',
       headerBg: '#EA580C',
       zebraBg: '#FFF7ED',
-      numericCols: [8, 9, 10, 11],
+      numericCols: [9, 10, 11, 12],
     });
 
     // Table 4: AI Phân Tích Đối Thủ (Purple)
@@ -223,7 +223,7 @@ function doPost(e) {
     });
 
     // Column widths
-    var widths = [110, 105, 85, 230, 175, 145, 115, 95, 125, 95, 105, 200, 220];
+    var widths = [110, 105, 85, 230, 200, 175, 145, 115, 95, 125, 95, 105, 220];
     for (var c = 0; c < widths.length; c++) {
       sheet.setColumnWidth(c + 1, widths[c]);
     }
